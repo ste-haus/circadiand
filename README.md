@@ -13,7 +13,7 @@
 
 # circadiand
 
-A small REST service for powering hosts **on** (Wake-on-LAN, IPMI) and **off** (SSH). Power methods are generic and extensible — adding a new one is a single file under `circadiand/methods/`.
+A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wake) and **off** (SSH, macOS sleep). Power methods are generic and extensible — adding a new one is a single file under `circadiand/methods/`.
 
 ## Endpoints
 
@@ -43,15 +43,37 @@ Most methods talk to the machine's primary address, so it's set once as the host
 | `wol` | up | [`wakeonlan`](https://pypi.org/project/wakeonlan/) | `mac` (`broadcast`, `port`, `count` optional) |
 | `ipmi` | up | [`pyghmi`](https://pypi.org/project/pyghmi/) | `host` (the BMC), `username`, `password` |
 | `ssh` | down | [`paramiko`](https://pypi.org/project/paramiko/) | inherits `host` (`username`, `port`, `key_path`, `shutdown_command` optional) |
+| `macos` | up, down | `wakeonlan` + `icmplib` + `paramiko` | `mac`, inherits `host` (`broadcast`, `port`, `count`, `retry_interval`, `wake_timeout`, `username`, `ssh_port`, `key_path`, `wake_command`, `sleep_command` optional) |
 | `ping` | check | [`icmplib`](https://pypi.org/project/icmplib/) | inherits `host` (`count`, `timeout`, `privileged` optional) |
 
 > IPMI power-off is implemented but disabled (`SUPPORTS_OFF = False`) until needed.
 
 The `ping` method only probes liveliness — it can't power a host up or down. It's meant to be named by a host's `health` config (see [Health checks](#health-checks)). ICMP uses raw sockets, so the process needs root or `CAP_NET_RAW`; the Docker image runs as root, so it works out of the box.
 
+### macOS
+
+A magic packet usually brings a sleeping Mac only into a network-only background wake: it answers on the network, but the display stays dark and the session doesn't resume. The `macos` method finishes the job:
+
+- **up**: sends a burst of `count` magic packets (default 3), then pings the Mac. It repeats every `retry_interval` seconds (default 1) until the Mac answers or `wake_timeout` (default 20s) runs out, and the request fails if it never does. Once the Mac answers, it runs `wake_command` over SSH, which by default schedules a `pmset` wake two seconds out and brings the Mac fully awake.
+- **down**: runs `sleep_command` over SSH (default `pmset sleepnow`). It sleeps rather than shuts down because a Mac generally can't be woken by WOL from a full shutdown.
+
+A worst-case `up` takes `wake_timeout` plus the SSH connect and command timeouts (about 45s with the defaults), so give callers a request timeout of at least 60s.
+
+Each Mac needs:
+
+- a wired connection (Ethernet or a dock), with `mac` set to that NIC's address. Wi-Fi wake is unreliable.
+- Wake for network access turned on: `sudo pmset -c womp 1`
+- the circadiand public key in the SSH user's `authorized_keys` (see [Identity](#identity)), and Remote Login enabled
+- passwordless sudo for `pmset`, for the default `wake_command`:
+
+```
+# /etc/sudoers.d/circadiand
+circadiand ALL=(root) NOPASSWD: /usr/bin/pmset
+```
+
 ## Identity
 
-circadiand acts as a single dedicated `circadiand` SSH identity. The private key is used by the `ssh` method to connect; the public key is served at `GET /public-key`. The keypair is resolved at startup with this priority:
+circadiand acts as a single dedicated `circadiand` SSH identity. The private key is used by the `ssh` and `macos` methods to connect; the public key is served at `GET /public-key`. The keypair is resolved at startup with this priority:
 
 1. **env** — `CIRCADIAND_SSH_KEY` (private) plus `CIRCADIAND_SSH_PUBLIC_KEY` (defaults to `${CIRCADIAND_SSH_KEY}.pub`). Both files must exist, or startup fails — pointing the env at a missing file never triggers generation.
 2. **config** — an `identity` section in the config file naming `private_key` / `public_key` paths (see [`circadiand/config.sample.yaml`](circadiand/config.sample.yaml)).

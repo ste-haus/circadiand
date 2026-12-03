@@ -32,7 +32,7 @@ from .reload import ConfigStore
 
 APP_TITLE = "circadiand"
 APP_DESCRIPTION = (
-    "Power hosts up (Wake-on-LAN, IPMI) and down (SSH) via POST /{host}/{action}. "
+    "Power hosts up (Wake-on-LAN, IPMI, macOS) and down (SSH, macOS) via POST /{host}/{action}. "
     "The method is an optional query param; it falls back to the host then "
     "global default for the action."
 )
