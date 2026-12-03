@@ -7,13 +7,14 @@ import pytest
 from circadiand.errors import ConfigError, ExecutionError, UnsupportedAction
 from circadiand.methods import METHOD_REGISTRY
 from circadiand.methods.ipmi import IpmiMethod
+from circadiand.methods.macos import DEFAULT_SLEEP_COMMAND, MacosMethod
 from circadiand.methods.ping import PingMethod
 from circadiand.methods.ssh import ENV_SSH_KEY, SshMethod
 from circadiand.methods.wol import WOL_PACKET_INTERVAL_SECONDS, WolMethod
 
 
 def test_registry_populated():
-    assert set(METHOD_REGISTRY) == {"wol", "ipmi", "ssh", "ping"}
+    assert set(METHOD_REGISTRY) == {"wol", "ipmi", "ssh", "ping", "macos"}
     assert METHOD_REGISTRY["wol"] is WolMethod
 
 
@@ -21,6 +22,7 @@ def test_support_flags():
     assert WolMethod.SUPPORTS_UP and not WolMethod.SUPPORTS_DOWN
     assert IpmiMethod.SUPPORTS_UP and not IpmiMethod.SUPPORTS_DOWN
     assert SshMethod.SUPPORTS_DOWN and not SshMethod.SUPPORTS_UP
+    assert MacosMethod.SUPPORTS_UP and MacosMethod.SUPPORTS_DOWN
     assert PingMethod.SUPPORTS_CHECK
     assert not PingMethod.SUPPORTS_UP and not PingMethod.SUPPORTS_DOWN
 
@@ -28,6 +30,7 @@ def test_support_flags():
 def test_shared_host_flags():
     # ssh/ping target the machine's primary address; ipmi/wol carry their own.
     assert SshMethod.USES_SHARED_HOST and PingMethod.USES_SHARED_HOST
+    assert MacosMethod.USES_SHARED_HOST
     assert not IpmiMethod.USES_SHARED_HOST and not WolMethod.USES_SHARED_HOST
 
 
@@ -294,3 +297,132 @@ def test_ssh_missing_key_errors_at_call_time(monkeypatch):
     ssh = SshMethod("box", host="10.0.0.10")  # construction succeeds
     with pytest.raises(ExecutionError, match="no SSH key configured"):
         ssh.power_down()
+
+
+# --- macOS -------------------------------------------------------------------
+
+MAC = "aa:bb:cc:dd:ee:ff"
+MAC_HOST = "10.0.0.20"
+
+
+class _FakeClock:
+    """Stands in for the time module inside macos.py; sleep advances the clock."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def mac_env(monkeypatch):
+    """Mock WOL, ping, SSH and the clock; ping succeeds on the Nth probe."""
+    env = types.SimpleNamespace(packets=0, probes=0, alive_on=1, clock=_FakeClock())
+
+    def fake_send(mac, **kwargs):
+        env.packets += 1
+
+    def fake_ping(host, **kwargs):
+        env.probes += 1
+        return types.SimpleNamespace(is_alive=env.probes >= env.alive_on)
+
+    monkeypatch.setattr("circadiand.methods.wol.wakeonlan.send_magic_packet", fake_send)
+    monkeypatch.setattr("circadiand.methods.ping.icmplib.ping", fake_ping)
+    monkeypatch.setattr("circadiand.methods.macos.time", env.clock)
+    monkeypatch.setattr("circadiand.methods.ssh.paramiko.SSHClient", _FakeSSHClient)
+    _FakeSSHClient.last = {}
+    _FakeSSHClient.exit_status = 0
+    _FakeSSHClient.stderr_data = b""
+    yield env
+    _FakeSSHClient.exit_status = 0
+    _FakeSSHClient.stderr_data = b""
+
+
+def _mac(**config):
+    config.setdefault("count", 1)
+    return MacosMethod("mac", host=MAC_HOST, mac=MAC, key_path="/keys/id", **config)
+
+
+def test_macos_wakes_then_schedules_full_wake(mac_env):
+    result = _mac().power_up()
+
+    assert mac_env.packets == 1 and mac_env.probes == 1
+    assert _FakeSSHClient.last["connect"]["hostname"] == MAC_HOST
+    assert "pmset schedule wake" in _FakeSSHClient.last["command"]
+    assert MAC in result
+
+
+def test_macos_retries_until_ping_answers(mac_env):
+    mac_env.alive_on = 4
+
+    _mac(retry_interval=1).power_up()
+
+    assert mac_env.probes == 4
+    assert mac_env.packets == 4
+    assert mac_env.clock.sleeps == [1, 1, 1]
+    assert "pmset schedule wake" in _FakeSSHClient.last["command"]
+
+
+def test_macos_sends_count_packets_per_attempt(mac_env, monkeypatch):
+    monkeypatch.setattr("circadiand.methods.wol.time.sleep", lambda _: None)
+    _mac(count=3).power_up()
+    assert mac_env.packets == 3
+
+
+def test_macos_times_out_without_ssh(mac_env):
+    mac_env.alive_on = float("inf")
+
+    with pytest.raises(ExecutionError, match="did not answer ping within 5s"):
+        _mac(wake_timeout=5, retry_interval=1).power_up()
+
+    assert "command" not in _FakeSSHClient.last
+
+
+def test_macos_ping_error_is_attributed_to_macos(mac_env, monkeypatch):
+    def broken_ping(host, **kwargs):
+        raise OSError("operation not permitted")
+
+    monkeypatch.setattr("circadiand.methods.ping.icmplib.ping", broken_ping)
+    with pytest.raises(ExecutionError, match="method 'macos' failed action 'up'"):
+        _mac().power_up()
+
+
+def test_macos_ssh_failure_raises(mac_env):
+    _FakeSSHClient.exit_status = 1
+    _FakeSSHClient.stderr_data = b"sudo: a password is required"
+
+    with pytest.raises(ExecutionError, match="a password is required"):
+        _mac().power_up()
+
+
+def test_macos_wake_command_override(mac_env):
+    _mac(wake_command="caffeinate -u -t 1").power_up()
+    assert _FakeSSHClient.last["command"] == "caffeinate -u -t 1"
+
+
+def test_macos_power_down_sleeps(mac_env):
+    result = _mac().power_down()
+
+    assert _FakeSSHClient.last["command"] == DEFAULT_SLEEP_COMMAND
+    assert mac_env.packets == 0
+    assert MAC_HOST in result
+
+
+def test_macos_ssh_settings(mac_env):
+    _mac(username="erik", ssh_port=2222).power_down()
+
+    connect = _FakeSSHClient.last["connect"]
+    assert connect["username"] == "erik"
+    assert connect["port"] == 2222
+    assert connect["key_filename"] == "/keys/id"
+
+
+def test_macos_requires_mac():
+    with pytest.raises(ConfigError, match="'macos' is missing required key 'mac'"):
+        MacosMethod("mac", host=MAC_HOST)

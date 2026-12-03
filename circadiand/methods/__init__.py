@@ -17,7 +17,7 @@ from .base import (
 )
 
 # Import side effects register each method via the @register decorator.
-from . import ipmi, ping, ssh, wol  # noqa: E402,F401
+from . import ipmi, macos, ping, ssh, wol  # noqa: E402,F401
 
 __all__ = [
     "ACTION_CHECK",

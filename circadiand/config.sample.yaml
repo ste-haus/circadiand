@@ -55,3 +55,17 @@ hosts:
       - type: ssh
         username: "circadiand"
       - type: ping
+
+  macbook:
+    host: "192.168.1.30"
+    # WOL until the Mac answers ping, then a scheduled pmset wake over SSH for a
+    # full wake; down puts it to sleep instead of shutting it down.
+    power:
+      up: macos
+      down: macos
+    methods:
+      - type: macos                  # inherits host: 192.168.1.30
+        mac: "77:88:99:aa:bb:cc"     # the wired (dock/Ethernet) NIC
+        username: "circadiand"
+        wake_timeout: 20             # optional, seconds to keep trying (default 20)
+      - type: ping
