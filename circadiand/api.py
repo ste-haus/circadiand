@@ -17,7 +17,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__
+from . import __version__, scripts
 from .config import Config
 from .errors import (
     ExecutionError,
@@ -32,7 +32,8 @@ from .reload import ConfigStore
 
 APP_TITLE = "circadiand"
 APP_DESCRIPTION = (
-    "Power hosts up (Wake-on-LAN, IPMI, macOS) and down (SSH, macOS) via POST /{host}/{action}. "
+    "Power hosts up (Wake-on-LAN, IPMI, macOS) and down (SSH, macOS, Windows sleep) via "
+    "POST /{host}/{action}. "
     "The method is an optional query param; it falls back to the host then "
     "global default for the action."
 )
@@ -46,6 +47,7 @@ TAG_HOSTS = "hosts"
 TAG_POWER = "power"
 TAG_IDENTITY = "identity"
 TAG_HEALTH = "health"
+TAG_SCRIPTS = "scripts"
 
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
@@ -61,6 +63,10 @@ METHOD_SOURCE_QUERY = "query"
 METHOD_SOURCE_DEFAULT = "default"
 
 PATH_PARAM_HOSTNAME = "hostname"
+
+SCRIPT_MEDIA_TYPE = "text/plain; charset=utf-8"
+# Scripts carry the key and URL of the moment, so nothing should reuse a copy.
+SCRIPT_CACHE_CONTROL = "no-store"
 
 DOCS_URL = "/docs"
 REDOC_URL = "/redoc"
@@ -148,6 +154,14 @@ class HostInfo(BaseModel):
     )
 
 
+class ScriptInfo(BaseModel):
+    name: str
+    platform: str
+    description: str
+    url: str = Field(..., description="Where to download the script.")
+    command: str = Field(..., description="One-line install command.")
+
+
 def _resolved_power(config: Config, hostname: str) -> dict[str, str]:
     host = config.hosts[hostname]
     resolved: dict[str, str] = {}
@@ -163,6 +177,7 @@ def create_api(
     api_token: Optional[str] = None,
     public_key: Optional[str] = None,
     health_monitor: Optional[HealthMonitor] = None,
+    external_url: Optional[str] = None,
 ) -> FastAPI:
     # Sort operations and tags alphabetically in the Swagger UI so the endpoint
     # list is stable and easy to scan (routes are declared in match-priority
@@ -322,6 +337,86 @@ def create_api(
                 detail="no public key configured",
             )
         return public_key
+
+    def script_context(request: Request, user: Optional[str]) -> tuple[str, str, str]:
+        """Return the validated (base_url, username, public_key) for a script."""
+        if not public_key:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="no public key configured",
+            )
+        requested_url = external_url or (
+            f"{request.url.scheme}://{request.headers.get('host', '')}{_root_path(request)}"
+        )
+        try:
+            return (
+                scripts.validate_url(requested_url),
+                scripts.validate_username(user),
+                scripts.clean_public_key(public_key),
+            )
+        except scripts.InvalidScriptValue as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+
+    script_responses = {
+        status.HTTP_400_BAD_REQUEST: {"description": "Unsafe user, URL or public key"},
+        status.HTTP_404_NOT_FOUND: {"description": "No such script, or no public key"},
+    }
+    user_query = Query(
+        None, description="Account the script sets up. Defaults to 'circadiand'."
+    )
+
+    # Both script routes are unauthenticated, like /public-key: they're fetched
+    # by a host that is still being set up, and hold nothing secret.
+    @app.get(
+        scripts.SCRIPTS_PATH,
+        response_model=list[ScriptInfo],
+        tags=[TAG_SCRIPTS],
+        summary="List host setup scripts",
+        responses=script_responses,
+    )
+    def list_scripts(
+        request: Request, response: Response, user: Optional[str] = user_query
+    ) -> list[ScriptInfo]:
+        base_url, username, _ = script_context(request, user)
+        response.headers["Cache-Control"] = SCRIPT_CACHE_CONTROL
+        return [
+            ScriptInfo(
+                name=script.name,
+                platform=script.platform,
+                description=script.description,
+                url=script.url(base_url, username),
+                command=script.command(base_url, username),
+            )
+            for script in scripts.SCRIPTS.values()
+        ]
+
+    @app.get(
+        scripts.SCRIPTS_PATH + "/{name}",
+        response_class=PlainTextResponse,
+        tags=[TAG_SCRIPTS],
+        summary="Download a host setup script",
+        responses=script_responses,
+    )
+    def get_script(
+        request: Request, name: str, user: Optional[str] = user_query
+    ) -> Response:
+        # A lookup in a fixed set; the name never becomes part of a path.
+        script = scripts.SCRIPTS.get(name)
+        if script is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="unknown script"
+            )
+        base_url, username, key = script_context(request, user)
+        return PlainTextResponse(
+            content=script.render(base_url=base_url, username=username, public_key=key),
+            media_type=SCRIPT_MEDIA_TYPE,
+            headers={
+                "Cache-Control": SCRIPT_CACHE_CONTROL,
+                "Content-Disposition": f'inline; filename="{script.name}"',
+            },
+        )
 
     @app.post(
         "/{hostname}/{action}",

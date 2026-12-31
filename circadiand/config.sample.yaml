@@ -56,6 +56,19 @@ hosts:
         username: "circadiand"
       - type: ping
 
+  desktop:
+    host: "192.168.1.40"
+    # A Windows machine set up with GET /scripts/windows.ps1; down sleeps it.
+    power:
+      up: wol
+      down: windows
+    methods:
+      - type: wol
+        mac: "dd:ee:ff:00:11:22"
+      - type: windows                # inherits host: 192.168.1.40
+        username: "circadiand"
+      - type: ping
+
   macbook:
     host: "192.168.1.30"
     # WOL until the Mac answers ping, then a scheduled pmset wake over SSH for a

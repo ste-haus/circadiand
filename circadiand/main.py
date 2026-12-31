@@ -24,6 +24,7 @@ ENV_HOST = "CIRCADIAND_HOST"
 ENV_PORT = "CIRCADIAND_PORT"
 ENV_API_TOKEN = "CIRCADIAND_API_TOKEN"
 ENV_RELOAD_INTERVAL = "CIRCADIAND_RELOAD_INTERVAL"
+ENV_URL = "CIRCADIAND_URL"
 
 DEFAULT_CONFIG_PATH = "/config/config.yaml"
 DEFAULT_HOST = "0.0.0.0"
@@ -100,6 +101,7 @@ def main() -> None:
         api_token=api_token,
         public_key=public_key,
         health_monitor=health_monitor,
+        external_url=get_env_str(ENV_URL),
     )
     uvicorn.run(app, host=args.host, port=args.port)
 
