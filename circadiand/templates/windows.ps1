@@ -262,10 +262,19 @@ if (-not [Circadiand.Power]::SetSuspendState($false, $false, $false)) { exit 1 }
         }
     }
 
-    # Confirm sshd applies the block to this user.
-    $effective = & $sshdPath -T -f $SshdConfigPath -C "user=$UserName,host=localhost,addr=127.0.0.1"
-    if (-not ($effective -match [regex]::Escape($KeysFileName))) {
-        Write-Warning "Couldn't confirm that sshd uses $KeysPath for '$UserName'. Check for an earlier Match block in $SshdConfigPath."
+    # sshd keeps the first value it reads, so an earlier Match block that covers
+    # this user would override ours.
+    foreach ($line in ([regex]::Replace($current, $managed, '') -split '\r?\n')) {
+        if ($line -notmatch '^\s*Match\s+([^#]+)') { continue }
+        $criteria = $Matches[1]
+        $applies = $criteria -match '^All\b'
+        if ($criteria -match '(^|\s)User\s+"?([^\s"]+)') {
+            $hits = @($Matches[2] -split ',' | Where-Object { $UserName -like ($_ -replace '^!' -replace '@.*$') })
+            $applies = $hits.Count -gt 0 -and -not ($hits -like '!*')
+        }
+        if ($applies) {
+            Write-Warning "'$($line.Trim())' in $SshdConfigPath comes before the circadiand block and may override it."
+        }
     }
 
     # Summary
