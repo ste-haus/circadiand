@@ -19,7 +19,7 @@ A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wa
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/list` | List configured hosts, their methods/actions, and resolved power methods. |
+| GET | `/list` | List configured hosts, their methods/actions, and resolved power methods. Hosts are in alphabetical order, ignoring case. |
 | GET | `/public-key` | Return the circadiand SSH public key as plaintext. |
 | GET | `/{host}` | Return the host's latest liveliness status (see [Health checks](#health-checks)). |
 | POST | `/{host}/{action}?method={method}` | Power a host `up` or `down`. |

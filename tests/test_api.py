@@ -35,6 +35,19 @@ def test_list(client):
     assert body["workstation"]["power"] == {"up": "wol", "down": "ssh"}
 
 
+def test_list_sorts_hosts_by_name_ignoring_case():
+    config_order = ["workstation", "Printer", "mediaCenter", "nas", "mediabox"]
+    hosts = {
+        name: make_host(name, [FakeMethod("wol", name, up=True)])
+        for name in config_order
+    }
+    client = TestClient(create_api(Config(hosts=hosts, power={})))
+
+    body = client.get("/list").json()
+
+    assert list(body) == ["mediabox", "mediaCenter", "nas", "Printer", "workstation"]
+
+
 def test_list_leaks_no_secrets(client):
     # FakeMethods carry no secrets, but the contract is that /list exposes only
     # type/actions/defaults — never connection details.

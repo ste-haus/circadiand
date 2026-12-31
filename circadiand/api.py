@@ -265,7 +265,8 @@ def create_api(
     def list_hosts() -> dict[str, HostInfo]:
         active = current()
         result: dict[str, HostInfo] = {}
-        for name, host in active.hosts.items():
+        by_name = sorted(active.hosts.items(), key=lambda item: item[0].casefold())
+        for name, host in by_name:
             methods = [
                 MethodInfo(
                     type=method.TYPE,
