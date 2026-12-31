@@ -13,7 +13,7 @@
 
 # circadiand
 
-A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wake) and **off** (SSH, macOS sleep). Power methods are generic and extensible — adding a new one is a single file under `circadiand/methods/`.
+A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wake) and **off** (SSH, macOS sleep, Windows sleep). Power methods are generic and extensible — adding a new one is a single file under `circadiand/methods/`.
 
 ## Endpoints
 
@@ -21,6 +21,8 @@ A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wa
 |--------|------|-------------|
 | GET | `/list` | List configured hosts, their methods/actions, resolved power methods, and latest health status. Hosts are in alphabetical order, ignoring case. |
 | GET | `/public-key` | Return the circadiand SSH public key as plaintext. |
+| GET | `/scripts` | List the [host setup scripts](#host-setup-scripts) and their install commands. |
+| GET | `/scripts/{name}` | Download a setup script. |
 | GET | `/{host}` | Return the host's latest liveliness status (see [Health checks](#health-checks)). |
 | POST | `/{host}/{action}?method={method}` | Power a host `up` or `down`. |
 
@@ -34,6 +36,31 @@ curl -X POST localhost:8000/workstation/down
 
 Interactive API docs are served at `/docs` (Swagger UI) and `/redoc`; the raw schema is at `/openapi.json`. `/favicon.ico` serves the circadiand icon (unauthenticated); both docs pages use it, and it's shipped as package data from `circadiand/static/`. Swagger operations and tags are sorted alphabetically (`swagger_ui_parameters` in `create_api`) — keep new routes findable by leaning on that rather than declaration order.
 
+## Host setup scripts
+
+circadiand serves a script that prepares a host to be powered down, with the service's URL and SSH public key already filled in. Run it on the host:
+
+```bash
+# Ubuntu
+curl -fsSL https://circadiand.example/scripts/ubuntu.sh | sudo bash
+```
+
+```powershell
+# Windows 10/11, from an administrator PowerShell
+irm https://circadiand.example/scripts/windows.ps1 | iex
+```
+
+To run a saved copy on Windows, use `powershell -ExecutionPolicy Bypass -File .\windows.ps1`. Both scripts are safe to rerun, and finish by printing an example config entry for the host.
+
+- **`ubuntu.sh`** installs `openssh-server`, creates the account with password login locked, adds the key, and allows it to run `sudo shutdown -h now` and nothing else.
+- **`windows.ps1`** installs OpenSSH Server, creates a standard (non-administrator) account that can only log in over SSH with the key, hides the account it creates from the sign-in screen (an existing account is left as it is), and installs `C:\Windows\circadiand-sleep.cmd`, which the [`windows`](#windows) method runs. It does not change the network profile or power settings. It requires S3 sleep, so it stops on machines that only have Modern Standby.
+
+The account defaults to `circadiand`; add `?user=<name>` to use another (1-20 characters of `a-z`, `0-9`, `_`, `-`, starting with a letter).
+
+The URL in a script comes from the request. If that isn't the address hosts should use, for example behind a proxy that rewrites `Host`, set `CIRCADIAND_URL`.
+
+These endpoints are unauthenticated, even when `CIRCADIAND_API_TOKEN` is set. **The scripts run as root or Administrator, so fetch them over HTTPS**: over plain HTTP, anyone able to intercept the request can replace the script.
+
 ## Methods
 
 Most methods talk to the machine's primary address, so it's set once as the host-level `host` (see [Configuration](#configuration)) and inherited; a method only needs its own `host` to point somewhere else. `ipmi` is exactly that case: it targets the BMC, which has its own management NIC and IP separate from the OS, so it carries its own `host`.
@@ -44,11 +71,16 @@ Most methods talk to the machine's primary address, so it's set once as the host
 | `ipmi` | up | [`pyghmi`](https://pypi.org/project/pyghmi/) | `host` (the BMC), `username`, `password` |
 | `ssh` | down | [`paramiko`](https://pypi.org/project/paramiko/) | inherits `host` (`username`, `port`, `key_path`, `shutdown_command` optional) |
 | `macos` | up, down | `wakeonlan` + `icmplib` + `paramiko` | `mac`, inherits `host` (`broadcast`, `port`, `count`, `retry_interval`, `wake_timeout`, `username`, `ssh_port`, `key_path`, `wake_command`, `sleep_command` optional) |
+| `windows` | down (sleep) | [`paramiko`](https://pypi.org/project/paramiko/) | inherits `host` (`username`, `port`, `key_path`, `sleep_command` optional) |
 | `ping` | check | [`icmplib`](https://pypi.org/project/icmplib/) | inherits `host` (`count`, `timeout`, `privileged` optional) |
 
 > IPMI power-off is implemented but disabled (`SUPPORTS_OFF = False`) until needed.
 
 The `ping` method only probes liveliness — it can't power a host up or down. It's meant to be named by a host's `health` config (see [Health checks](#health-checks)). ICMP uses raw sockets, so the process needs root or `CAP_NET_RAW`; the Docker image runs as root, so it works out of the box.
+
+### Windows
+
+The `windows` method puts a machine to sleep, and never shuts it down, so Wake-on-LAN can bring it back. It runs the command installed by [`windows.ps1`](#host-setup-scripts), which hands the sleep to a scheduled task and returns before the machine goes down. Pair it with `wol` for `up`.
 
 ### macOS
 
@@ -129,6 +161,7 @@ Invalid config (unknown method type, duplicate type on a host, a `power` entry n
 | `CIRCADIAND_SSH_KEY` | — | Private key path override for the `circadiand` identity. If set, the file must exist. |
 | `CIRCADIAND_SSH_PUBLIC_KEY` | `${CIRCADIAND_SSH_KEY}.pub` | Public key path override (only used when `CIRCADIAND_SSH_KEY` is set). |
 | `CIRCADIAND_API_TOKEN` | — | If set, require `Authorization: Bearer <token>`. If unset, endpoints are open. |
+| `CIRCADIAND_URL` | from the request | Base URL written into the [host setup scripts](#host-setup-scripts). |
 | `CIRCADIAND_RELOAD_INTERVAL` | `120` | Seconds between config-file change checks for live reload. Set to `0` to disable. |
 
 ## Live reload

@@ -10,11 +10,12 @@ from circadiand.methods.ipmi import IpmiMethod
 from circadiand.methods.macos import DEFAULT_SLEEP_COMMAND, MacosMethod
 from circadiand.methods.ping import PingMethod
 from circadiand.methods.ssh import ENV_SSH_KEY, SshMethod
+from circadiand.methods.windows import SLEEP_COMMAND_PATH, WindowsMethod
 from circadiand.methods.wol import WOL_PACKET_INTERVAL_SECONDS, WolMethod
 
 
 def test_registry_populated():
-    assert set(METHOD_REGISTRY) == {"wol", "ipmi", "ssh", "ping", "macos"}
+    assert set(METHOD_REGISTRY) == {"wol", "ipmi", "ssh", "ping", "macos", "windows"}
     assert METHOD_REGISTRY["wol"] is WolMethod
 
 
@@ -426,3 +427,47 @@ def test_macos_ssh_settings(mac_env):
 def test_macos_requires_mac():
     with pytest.raises(ConfigError, match="'macos' is missing required key 'mac'"):
         MacosMethod("mac", host=MAC_HOST)
+
+
+# --- Windows -----------------------------------------------------------------
+
+@pytest.fixture
+def windows_env(monkeypatch):
+    monkeypatch.setenv(ENV_SSH_KEY, "/keys/id")
+    monkeypatch.setattr("paramiko.SSHClient", _FakeSSHClient)
+
+
+def test_windows_is_down_only():
+    assert WindowsMethod.SUPPORTS_DOWN and not WindowsMethod.SUPPORTS_UP
+    assert WindowsMethod.USES_SHARED_HOST
+
+
+def test_windows_runs_installed_sleep_command(windows_env):
+    result = WindowsMethod("pc", host="pc.example").power_down()
+
+    connect = _FakeSSHClient.last["connect"]
+    assert _FakeSSHClient.last["command"] == SLEEP_COMMAND_PATH
+    assert connect["hostname"] == "pc.example"
+    assert connect["username"] == "circadiand"
+    assert connect["port"] == 22
+    assert connect["key_filename"] == "/keys/id"
+    assert "pc.example" in result
+
+
+def test_windows_overrides(windows_env):
+    method = WindowsMethod(
+        "pc", host="pc.example", username="power", port=2222,
+        key_path="/other/key", sleep_command="sleep-now",
+    )
+    method.power_down()
+
+    connect = _FakeSSHClient.last["connect"]
+    assert _FakeSSHClient.last["command"] == "sleep-now"
+    assert connect["username"] == "power"
+    assert connect["port"] == 2222
+    assert connect["key_filename"] == "/other/key"
+
+
+def test_windows_requires_host():
+    with pytest.raises(ConfigError, match="host"):
+        WindowsMethod("pc")
