@@ -5,12 +5,13 @@ import logging
 from fastapi.testclient import TestClient
 
 from circadiand.api import create_api
-from circadiand.config import Config
+from circadiand.config import Config, Health
 from circadiand.errors import ExecutionError
 from circadiand.health import (
     HEALTH_ALIVE,
     HEALTH_DEAD,
     HEALTH_UNKNOWN,
+    HealthMonitor,
     HealthSample,
     HealthStatus,
 )
@@ -33,6 +34,19 @@ def test_list(client):
 
     # workstation has no per-host default -> resolves from the global defaults
     assert body["workstation"]["power"] == {"up": "wol", "down": "ssh"}
+
+
+def test_list_sorts_hosts_by_name_ignoring_case():
+    config_order = ["workstation", "Printer", "mediaCenter", "nas", "mediabox"]
+    hosts = {
+        name: make_host(name, [FakeMethod("wol", name, up=True)])
+        for name in config_order
+    }
+    client = TestClient(create_api(Config(hosts=hosts, power={})))
+
+    body = client.get("/list").json()
+
+    assert list(body) == ["mediabox", "mediaCenter", "nas", "Printer", "workstation"]
 
 
 def test_list_leaks_no_secrets(client):
@@ -265,6 +279,68 @@ def test_health_route_does_not_shadow_list(config):
     resp = _health_client(config, {}).get("/list")
     assert resp.status_code == 200
     assert set(resp.json()) == {"nas", "workstation"}
+
+
+# --- health in /list ---------------------------------------------------------
+
+def _listed_health(config, statuses):
+    resp = _health_client(config, statuses).get("/list")
+    assert resp.status_code == 200
+    return {name: info["health"] for name, info in resp.json().items()}
+
+
+def test_list_health_alive(config):
+    samples = [HealthSample(HEALTH_ALIVE, "2026-07-01T00:00:00+00:00")]
+    status = HealthStatus(
+        HEALTH_ALIVE, "ping", 5, "2026-07-01T00:00:00+00:00", None, samples
+    )
+
+    # The exact dict also asserts that ``samples`` is left out.
+    assert _listed_health(config, {"nas": status})["nas"] == {
+        "state": "alive",
+        "method": "ping",
+        "interval": 5,
+        "checked_at": "2026-07-01T00:00:00+00:00",
+        "detail": None,
+    }
+
+
+def test_list_health_dead_is_still_200(config):
+    status = HealthStatus(
+        HEALTH_DEAD, "ping", 5, "2026-07-01T00:00:00+00:00",
+        "nas is not responding to ping",
+    )
+
+    health = _listed_health(config, {"nas": status})["nas"]
+
+    assert health["state"] == "dead"
+    assert health["detail"] == "nas is not responding to ping"
+
+
+def test_list_health_null_when_unmonitored(config):
+    status = HealthStatus(HEALTH_ALIVE, "ping", 5, "2026-07-01T00:00:00+00:00")
+
+    assert _listed_health(config, {"nas": status})["workstation"] is None
+
+
+def test_list_health_null_without_monitor(client):
+    body = client.get("/list").json()
+
+    assert [info["health"] for info in body.values()] == [None, None]
+
+
+def test_list_health_null_before_first_probe():
+    ping = FakeMethod("ping", "nas", check=True)
+    host = make_host("nas", [ping])
+    host.health = Health(type="ping", interval=5)
+    config = Config(hosts={"nas": host}, power={})
+    # Never started, so no probe has run.
+    monitor = HealthMonitor(config)
+    client = TestClient(create_api(config, health_monitor=monitor))
+
+    assert client.get("/list").json()["nas"]["health"] is None
+    assert client.get("/nas").status_code == 404
+    assert ping.calls == []
 
 
 # --- request logging ---------------------------------------------------------
