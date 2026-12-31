@@ -95,14 +95,6 @@ class MethodInfo(BaseModel):
     actions: list[str] = Field(..., description="Actions this method supports.")
 
 
-class HostInfo(BaseModel):
-    methods: list[MethodInfo]
-    power: dict[str, str] = Field(
-        default_factory=dict,
-        description="Resolved power method type per action (host or global).",
-    )
-
-
 class ActionResult(BaseModel):
     hostname: str
     method: str
@@ -119,8 +111,11 @@ class HealthSampleInfo(BaseModel):
     )
 
 
-class HostHealth(BaseModel):
+class _NamedHost(BaseModel):
     hostname: str
+
+
+class HealthSummary(BaseModel):
     state: str = Field(..., description="Liveliness state: alive, dead, or unknown.")
     method: str = Field(..., description="Method type used to probe the host.")
     interval: int = Field(..., description="Probe interval in seconds.")
@@ -130,9 +125,26 @@ class HostHealth(BaseModel):
     detail: Optional[str] = Field(
         None, description="Down or error message when the host is not alive."
     )
+
+
+# _NamedHost is the last base so that ``hostname`` stays the first field.
+class HostHealth(HealthSummary, _NamedHost):
     samples: list[HealthSampleInfo] = Field(
         default_factory=list,
         description="Recent probes, oldest first — up to the last hour or 100 samples.",
+    )
+
+
+class HostInfo(BaseModel):
+    methods: list[MethodInfo]
+    power: dict[str, str] = Field(
+        default_factory=dict,
+        description="Resolved power method type per action (host or global).",
+    )
+    health: Optional[HealthSummary] = Field(
+        None,
+        description="Latest cached health check result; null if the host isn't "
+        "monitored or hasn't been probed yet.",
     )
 
 
@@ -256,11 +268,17 @@ def create_api(
             redoc_favicon_url=root_path + FAVICON_URL,
         )
 
+    def cached_health(hostname: str) -> Optional[HealthSummary]:
+        result = health_monitor.get(hostname) if health_monitor is not None else None
+        if result is None:
+            return None
+        return HealthSummary.model_validate(result, from_attributes=True)
+
     @app.get(
         "/list",
         response_model=dict[str, HostInfo],
         tags=[TAG_HOSTS],
-        summary="List configured hosts and their methods",
+        summary="List configured hosts, their methods, and latest health",
     )
     def list_hosts() -> dict[str, HostInfo]:
         active = current()
@@ -275,7 +293,9 @@ def create_api(
                 for method in host.methods.values()
             ]
             result[name] = HostInfo(
-                methods=methods, power=_resolved_power(active, name)
+                methods=methods,
+                power=_resolved_power(active, name),
+                health=cached_health(name),
             )
         return result
 

@@ -19,7 +19,7 @@ A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wa
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/list` | List configured hosts, their methods/actions, and resolved power methods. Hosts are in alphabetical order, ignoring case. |
+| GET | `/list` | List configured hosts, their methods/actions, resolved power methods, and latest health status. Hosts are in alphabetical order, ignoring case. |
 | GET | `/public-key` | Return the circadiand SSH public key as plaintext. |
 | GET | `/{host}` | Return the host's latest liveliness status (see [Health checks](#health-checks)). |
 | POST | `/{host}/{action}?method={method}` | Power a host `up` or `down`. |
@@ -173,6 +173,27 @@ curl -s -w '\n%{http_code}\n' localhost:8000/nas
 | `alive` | 200 | The last probe reached the host. |
 | `dead` | 503 | The last probe ran and the host was unreachable (`detail` carries the message). |
 | `unknown` | 503 | The probe itself couldn't run (e.g. name resolution / permission error) or hasn't run yet. |
+
+`GET /list` includes the same status for every host under `health`, without `hostname` or `samples`. It reports the monitor's cached result and never probes, and it returns 200 whatever state the hosts are in. `health` is `null` for a host with no health check, and for a monitored host until its first probe finishes.
+
+```bash
+curl -s localhost:8000/list
+# {
+#   "nas":{
+#     "methods":[{"type":"wol","actions":["up"]},{"type":"ssh","actions":["down"]},{"type":"ping","actions":[]}],
+#     "power":{"up":"wol","down":"ssh"},
+#     "health":{
+#       "state":"alive","method":"ping","interval":5,
+#       "checked_at":"2026-07-01T12:00:10+00:00","detail":null
+#     }
+#   },
+#   "workstation":{
+#     "methods":[{"type":"wol","actions":["up"]}],
+#     "power":{"up":"wol"},
+#     "health":null
+#   }
+# }
+```
 
 A known host with **no** health configured returns `404`, as does an unknown host. Like `/list` and `/public-key`, `GET /{host}` is unauthenticated even when `CIRCADIAND_API_TOKEN` is set.
 
