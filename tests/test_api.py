@@ -445,6 +445,15 @@ def test_favicon_not_in_schema(client):
     assert "/favicon.ico" not in client.get("/openapi.json").json()["paths"]
 
 
+def test_touch_icon_served_without_a_key():
+    client = _auth_client()
+    resp = client.get("/apple-touch-icon.png")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    assert resp.content.startswith(b"\x89PNG")
+    assert 'href="apple-touch-icon.png"' in client.get("/").text
+
+
 def test_swagger_ui_uses_favicon_and_keeps_sorting(client):
     resp = client.get("/docs")
     assert resp.status_code == 200

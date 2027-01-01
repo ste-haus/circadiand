@@ -75,9 +75,14 @@ DOCS_URL = "/docs"
 REDOC_URL = "/redoc"
 FAVICON_URL = "/favicon.ico"
 FAVICON_MEDIA_TYPE = "image/x-icon"
-FAVICON_CACHE_CONTROL = "public, max-age=86400"
+ICON_CACHE_CONTROL = "public, max-age=86400"
 # Read once at import; shipped as package data (see setup.cfg).
 FAVICON = files(__package__).joinpath("static/favicon.ico").read_bytes()
+
+# For phones' home screens. They also look for it at this URL on pages without a link.
+TOUCH_ICON_URL = "/apple-touch-icon.png"
+TOUCH_ICON_MEDIA_TYPE = "image/png"
+TOUCH_ICON = files(__package__).joinpath("static/apple-touch-icon.png").read_bytes()
 
 # The web UI, read once at import. Names map to media types so that a request can
 # only ever select one of these files.
@@ -348,7 +353,16 @@ def create_api(
         return Response(
             content=FAVICON,
             media_type=FAVICON_MEDIA_TYPE,
-            headers={"Cache-Control": FAVICON_CACHE_CONTROL},
+            headers={"Cache-Control": ICON_CACHE_CONTROL},
+        )
+
+    @app.get(TOUCH_ICON_URL, include_in_schema=False)
+    def touch_icon() -> Response:
+        # Unauthenticated, and ahead of GET /{hostname}, like the favicon.
+        return Response(
+            content=TOUCH_ICON,
+            media_type=TOUCH_ICON_MEDIA_TYPE,
+            headers={"Cache-Control": ICON_CACHE_CONTROL},
         )
 
     @app.get(DOCS_URL, include_in_schema=False)
