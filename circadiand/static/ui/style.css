@@ -1,0 +1,722 @@
+@font-face {
+  font-family: "Open Sans";
+  font-weight: 300;
+  font-display: swap;
+  src: url("open-sans-light.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Open Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("open-sans-semibold.woff2") format("woff2");
+}
+
+:root {
+  --font: Arial, Helvetica, sans-serif;
+  --font-host: "Open Sans", sans-serif;
+  --radius: 8px;
+  --radius-control: 6px;
+  --shadow: 0 4px 16px rgb(0 0 0 / 40%);
+  --choice-gap: 10px;
+  --hour-on: var(--text-off);
+  --name-fade: 8px;
+  --dot-size: 8px;
+  --dot-gap: 10px;
+  --failure: #c62828;
+  --warning: #f5a524;
+  --warning-text: #241600;
+  --page-width: 1320px;
+  --breath: 3.5s;
+  --pulse: 1s;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121315;
+  --surface: #26292d;
+  --surface-off: #1a1c1e;
+  --border: #40444b;
+  --border-off: #292c30;
+  --hour-off: #737983;
+  --breath-low: 0.6;
+  --text: #eceef1;
+  --text-soft: #b4b9c1;
+  --text-off: #92979f;
+  --accent: #2dd4bf;
+  --error: #ff9d94;
+  --failure-outline: #ff5a4f;
+  --warning-outline: #f5a524;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef0f2;
+  --surface: #ffffff;
+  --surface-off: #e6e8eb;
+  --border: #cfd4da;
+  --border-off: #d9dce0;
+  --hour-off: #7d848d;
+  --breath-low: 0.85;
+  --text: #1d2024;
+  --text-soft: #545b64;
+  --text-off: #5c626b;
+  --accent: #0d9488;
+  --error: #b3261e;
+  --failure-outline: #c62828;
+  --warning-outline: #b45309;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.5 var(--font);
+}
+
+h1, h2, p { margin: 0; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Float over the page, so that a message never moves the cards */
+.alerts {
+  position: fixed;
+  z-index: 1;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 24px));
+  font-size: 0.875rem;
+  transform: translateX(-50%);
+  /* Only the messages take clicks, not the space around them */
+  pointer-events: none;
+}
+
+.banner, #failures:not(:empty) {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.banner { padding: 7px 14px; background: var(--warning); color: var(--warning-text); text-align: center; }
+.banner:not([hidden]) + #failures:not(:empty) { margin-top: 8px; }
+
+#toasts:not(:empty) {
+  width: fit-content;
+  max-width: 100%;
+  max-height: 35vh;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--text);
+  box-shadow: var(--shadow);
+  color: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+:is(.banner:not([hidden]), #failures:not(:empty)) ~ #toasts { margin-top: 8px; }
+.toast { padding: 7px 14px; }
+.toast + .toast { padding-top: 0; }
+
+/* One more dot every 2 seconds, from 3 to 10. All 10 take up space from the start, so
+   that nothing moves. */
+.dots {
+  display: inline-block;
+  animation: dots 14s steps(7) calc(-1 * var(--elapsed, 0ms)) both;
+}
+
+.dots::before { content: ".........."; }
+
+@keyframes dots {
+  from { clip-path: inset(0 70% 0 0); }
+  to { clip-path: inset(0); }
+}
+
+/* A message on its way out; see fadeOut in app.js */
+.ghost {
+  position: fixed;
+  z-index: 1;
+  margin: 0;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.ghost.toast { background: var(--text); color: var(--bg); }
+
+.failure {
+  display: flex;
+  align-items: center;
+  padding: 0 2px 0 14px;
+  background: var(--failure);
+  color: #fff;
+  pointer-events: auto;
+}
+
+.failure[data-warning] { background: var(--warning); color: var(--warning-text); }
+.failure + .failure { border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
+
+.failure-text {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  margin: 7px 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.failure[data-expanded] .failure-text { display: block; }
+
+.more {
+  flex: none;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Many failures mustn't cover the screen */
+#failures { max-height: 35vh; overflow-y: auto; }
+
+.dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+:is(.dismiss, .more):focus-visible { outline-color: currentColor; outline-offset: -4px; }
+
+:is(.dismiss, .more):hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+
+.dismiss { border-radius: 50%; }
+
+.dismiss svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Header */
+header, main {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 12px 24px;
+}
+
+header, .brand, nav {
+  display: flex;
+  align-items: center;
+}
+
+header { flex-wrap: wrap; gap: 10px 20px; }
+main { padding-top: 4px; }
+/* The logo and the theme icon have space around them, so line up what shows */
+.brand { gap: 8px; margin-left: -6px; }
+.brand h1 { font: 300 1.25rem/1.25 var(--font-host); }
+.daemon { color: transparent; font-weight: 600; -webkit-text-stroke: 1px var(--text); }
+nav { gap: 4px; margin: 0 -7px 0 auto; font-size: 0.8125rem; }
+
+.search {
+  flex: 0 1 220px;
+  min-width: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: 0.8125rem var(--font);
+}
+
+.search::placeholder { color: var(--text-off); opacity: 1; }
+
+/* The logo file is white */
+[data-theme="light"] .logo { filter: invert(1); }
+
+nav a {
+  padding: 8px;
+  line-height: 1.25rem;
+  color: var(--text-soft);
+  text-decoration: none;
+}
+
+nav a:hover { color: var(--text); text-decoration: underline; }
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.icon-button:hover { background: var(--surface); color: var(--text); }
+
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
+
+/* Hosts */
+.hosts {
+  display: grid;
+  --card-width: 19.25rem;
+  --hosts-gap: 14px;
+  grid-template-columns: repeat(auto-fill, min(100%, var(--card-width)));
+  justify-content: center;
+  gap: var(--hosts-gap);
+  /* Three across at most */
+  max-width: calc(3 * var(--card-width) + 2 * var(--hosts-gap));
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.hosts li { display: flex; min-width: 0; border-radius: var(--radius); }
+
+/* On the list item because the card itself loses its color in an outage */
+.hosts li { --outline: var(--failure-outline); }
+.hosts li[data-warning] { --outline: var(--warning-outline); }
+.hosts li[data-failed] { outline: 2px solid var(--outline); outline-offset: 1px; }
+.hosts li:has(.card:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hosts li[data-failed]:has(.card:focus-visible) { box-shadow: 0 0 0 6px var(--outline); }
+.card:focus-visible { outline: none; }
+#main:focus { outline: none; }
+
+.card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  /* Less at the top, where the name's line has space of its own, so that it looks
+     even all round */
+  padding: 11px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* Holding a card must not select its text or open the browser's own menu */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 120ms;
+}
+
+/* The start of a hold, which only touch has */
+@media (hover: none) {
+  .card:active { transform: scale(0.98); }
+}
+
+.card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dot-gap);
+}
+
+/* Line up with the name */
+.address { display: block; position: relative; margin-left: calc(var(--dot-size) + var(--dot-gap)); }
+
+/* Centered under the status dot */
+.lock {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--dot-size) / 2 - var(--dot-size) - var(--dot-gap));
+  color: var(--text-soft);
+  line-height: 0;
+  transform: translate(-50%, -50%);
+}
+
+.lock svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Sits on the same line as the name, which is larger */
+.hostname, .duration { align-self: baseline; }
+.duration { flex: none; margin-left: auto; color: var(--text-soft); font-size: 0.75rem; }
+
+.hostname, .ip { display: block; }
+
+.hostname {
+  /* With large text, the time moves below instead of squeezing the name */
+  flex: 1 1 5.5rem;
+  min-width: 0;
+  font-family: var(--font-host);
+  font-size: 1.25rem;
+  font-weight: 300;
+  line-height: 1.25;
+  /* Room for the bottoms of letters like g and y, which would be cut off */
+  margin-bottom: -2px;
+  padding-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name { display: inline-block; }
+
+/* A hostname within a sentence */
+.host { font-family: var(--font-host); font-weight: 300; }
+
+/* A name that doesn't fit scrolls past, followed by a copy of itself. The loop
+   restarts as the copy reaches the start, so the join doesn't show. */
+@media (prefers-reduced-motion: no-preference) {
+  .marquee { display: inline-flex; }
+  .name { flex: none; }
+
+  .hostname:has(.marquee[data-copy]) {
+    /* Room for the left edge to fade without touching the name at rest */
+    margin-left: calc(-1 * var(--name-fade));
+    padding-left: var(--name-fade);
+    text-overflow: clip;
+    mask-image: linear-gradient(
+      to right, transparent, #000 var(--name-fade), #000 calc(100% - 24px), transparent
+    );
+  }
+
+  .marquee[data-copy] { animation: marquee var(--duration) linear infinite; }
+
+  .marquee[data-copy]::after {
+    flex: none;
+    padding-left: var(--gap);
+    content: attr(data-copy);
+    /* The empty alternative text stops the name from being read out twice */
+    content: attr(data-copy) / "";
+  }
+}
+
+@keyframes marquee {
+  0%, 15% { transform: translateX(0); }
+  100% { transform: translateX(calc(-1 * var(--distance))); }
+}
+
+.ip {
+  min-height: 1.25rem;
+  color: var(--text-soft);
+  line-height: 1.25rem;
+  font-family: var(--font-host);
+  font-size: 0.8125rem;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Last 24 hours, one segment per hour. Not in the accent color, which is kept for
+   hosts that are on now. */
+.uptime { display: flex; gap: 2px; height: 2px; margin-top: 13px; }
+
+/* Taller than it looks, to make it easier to point at */
+.hour { flex: 1; height: 14px; margin-top: -6px; padding: 6px 0; }
+
+.hour::before {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--hour-on);
+  content: "";
+}
+
+.hour[data-on="part"]::before { opacity: 0.6; }
+.hour[data-on="none"]::before { background: var(--hour-off); opacity: 0.35; }
+.hour[data-on="unknown"]::before { background: none; }
+
+.dot {
+  flex: none;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  border-radius: 50%;
+  background: var(--accent);
+  animation: breathe var(--breath) ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%, 100% {
+    opacity: var(--breath-low);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 8px 3px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+}
+
+.card:not([data-state="on"]) {
+  border-color: var(--border-off);
+  background: var(--surface-off);
+}
+
+@media (hover: hover) {
+  .card:hover:not([data-pending]) { border-color: var(--text-off); }
+}
+
+.card:not([data-state="on"]) :is(.hostname, .ip, .lock, .duration) { color: var(--text-off); }
+
+.card:not([data-state="on"]) .dot {
+  border: 2px solid var(--text-off);
+  background: none;
+  animation: none;
+}
+
+.card[data-state="unknown"] { border-style: dashed; }
+
+.card[data-pending] {
+  border-color: var(--text-soft);
+  animation: pulse var(--pulse) ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from { border-color: var(--border); }
+  to { border-color: var(--text); }
+}
+
+.card[data-state="unknown"] .dot {
+  border: 0;
+  border-radius: 0;
+  background: var(--text-off);
+  /* An x */
+  clip-path: polygon(
+    20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%,
+    80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%
+  );
+}
+
+/* Pulses with the card's border, in the shape for its last known state */
+.card[data-pending] .dot {
+  border-color: currentColor;
+  color: var(--text-soft);
+  animation: pulse-dot var(--pulse) ease-in-out infinite alternate;
+}
+
+.card[data-pending]:not([data-state="off"]) .dot { background: currentColor; }
+
+@keyframes pulse-dot {
+  from { color: var(--border); }
+  to { color: var(--text); }
+}
+
+/* When circadiand can't be reached, nothing is known to be on now */
+[data-theme="dark"] .hosts[data-stale] { opacity: 0.85; }
+.hosts[data-stale] .card { filter: grayscale(1); }
+.hosts[data-stale] .card, .hosts[data-stale] .card .dot { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* An ellipsis needs text directly on the line */
+  .card .name { display: inline; }
+  .dot, .card[data-pending], .card[data-pending] .dot { animation: none; }
+  .card { transition: none; }
+}
+
+@media (max-width: 640px) {
+  header, main { padding-inline: 16px; }
+  .search { order: 1; flex: 1 0 100%; }
+  .hosts { --hosts-gap: 12px; }
+}
+
+/* Too narrow for two cards, so one fills the width */
+@media (max-width: 677px) {
+  .hosts { grid-template-columns: minmax(0, 1fr); }
+}
+
+.notice {
+  padding: 24px 16px;
+  color: var(--text-soft);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+/* Dialogs */
+dialog {
+  width: min(20rem, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 60%); }
+
+/* The whole name matters here, so it wraps */
+dialog .hostname { overflow-wrap: anywhere; white-space: normal; }
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin: -16px -16px 16px;
+  padding: 0 6px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-head h2 { color: var(--text-soft); font-size: 0.8125rem; font-weight: 400; }
+.dialog-head .hostname { margin-bottom: 0; padding-block: 5px 7px; color: var(--text); font-size: 1.25rem; font-weight: 300; }
+
+dialog input[type="password"] {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+dialog input[aria-invalid="true"] { border-color: var(--error); }
+.error { margin-top: 6px; color: var(--error); font-size: 0.8125rem; }
+.error[data-warning] { color: var(--warning-outline); }
+.error:empty { display: none; }
+
+.details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 12px;
+  /* Its lines have space of their own, so this makes it look even above and below */
+  margin: -4px 0;
+  font-size: 0.75rem;
+}
+
+.details dt { color: var(--text-off); }
+.details dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+.hint { color: var(--text-soft); font-size: 0.75rem; }
+
+.checkbox { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.checkbox input { margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }
+
+.choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--choice-color);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.choice:hover:enabled { background: color-mix(in srgb, var(--text) 8%, var(--bg)); }
+.choice:active:enabled { background: color-mix(in srgb, var(--text) 16%, var(--bg)); }
+
+.choices { display: flex; gap: var(--choice-gap); margin-top: 16px; }
+/* On the right, where the last of two would be */
+.choice:only-child { margin-left: calc(50% + var(--choice-gap) / 2); }
+.choice[value="up"], #key-submit { --choice-color: var(--accent); }
+.choice[value="down"] { --choice-color: var(--failure-outline); }
+
+/* The standard symbols for power and for off */
+.choice svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--choice-color);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.close { width: 28px; height: 28px; }
+.close svg { width: 16px; height: 16px; }
+.close:hover { background: var(--bg); }
+.close:focus-visible { outline-offset: -2px; }
+
+/* Fade in while presses are ignored; see ARM_MS in app.js */
+#power-dialog[open] .choices { animation: arm 700ms ease-in; }
+
+@keyframes arm {
+  from { opacity: 0.35; }
+}
+
+/* The host is already in that state, but asking again still works */
+.choice[data-muted]:enabled:not(:hover, :focus-visible) { opacity: 0.45; }
+/* The host has no such action */
+.choice:disabled { --choice-color: var(--text-off); opacity: 0.35; cursor: default; }
+
+/* High contrast mode replaces backgrounds, which these marks are made of */
+@media (forced-colors: active) {
+  .dot, .hour { forced-color-adjust: none; }
+
+  .card .dot, .card[data-state="unknown"] .dot { background: CanvasText; }
+  .card[data-state="off"] .dot { border-color: CanvasText; background: none; }
+  .card[data-pending] .dot { color: CanvasText; animation: none; }
+
+  .card .hour { --hour-on: CanvasText; --hour-off: GrayText; }
+
+  .banner, .failure, #toasts:not(:empty) { border: 1px solid CanvasText; }
+  .hosts li[data-failed] { outline-style: dashed; }
+}
+
+/* The system's colors apply here, whichever theme is chosen */
+@media (forced-colors: active) and (prefers-color-scheme: light) {
+  html[data-theme] .logo { filter: invert(1); }
+}
+
+@media (forced-colors: active) and (prefers-color-scheme: dark) {
+  html[data-theme] .logo { filter: none; }
+}
+
+/* Fingers need more room than a mouse pointer */
+@media (pointer: coarse) {
+  .icon-button, .close, .dismiss { width: 40px; height: 40px; }
+  .more, .choice, .search, .checkbox, dialog input[type="password"] { min-height: 40px; }
+  nav { margin-right: -11px; }
+  /* iOS zooms the page when a focused field's text is under 16px */
+  .search, dialog input[type="password"] { font-size: 1rem; }
+}

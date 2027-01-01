@@ -1,9 +1,12 @@
 """Endpoint behavior, error contract, auth, and request logging."""
 
 import logging
+import re
 
+import pytest
 from fastapi.testclient import TestClient
 
+from circadiand.addresses import AddressBook
 from circadiand.api import create_api
 from circadiand.config import Config, Health
 from circadiand.errors import ExecutionError
@@ -18,6 +21,8 @@ from circadiand.health import (
 from circadiand.methods.base import ACTION_DOWN, ACTION_UP
 
 from .conftest import FAKE_PUBLIC_KEY, FakeMethod, make_host
+
+UI_TOKEN = "s3cret"
 
 
 def test_list(client):
@@ -292,7 +297,8 @@ def _listed_health(config, statuses):
 def test_list_health_alive(config):
     samples = [HealthSample(HEALTH_ALIVE, "2026-07-01T00:00:00+00:00")]
     status = HealthStatus(
-        HEALTH_ALIVE, "ping", 5, "2026-07-01T00:00:00+00:00", None, samples
+        HEALTH_ALIVE, "ping", 5, "2026-07-01T00:00:00+00:00", None, samples,
+        since="2026-06-30T00:00:00+00:00",
     )
 
     # The exact dict also asserts that ``samples`` is left out.
@@ -301,6 +307,8 @@ def test_list_health_alive(config):
         "method": "ping",
         "interval": 5,
         "checked_at": "2026-07-01T00:00:00+00:00",
+        "since": "2026-06-30T00:00:00+00:00",
+        "uptime": None,
         "detail": None,
     }
 
@@ -451,7 +459,90 @@ def test_redoc_uses_favicon(client):
     assert 'href="/favicon.ico"' in resp.text
 
 
-def test_root_redirects_to_docs(client):
-    resp = client.get("/", follow_redirects=False)
-    assert resp.status_code in (302, 307)
-    assert resp.headers["location"] == "/docs"
+def test_root_serves_ui(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "default-src 'none'" in resp.headers["content-security-policy"]
+    assert 'href="docs"' in resp.text
+
+
+def test_ui_files_referenced_by_page_are_served(client):
+    references = re.findall(r'(?:src|href)="(ui/[^"]+)"', client.get("/").text)
+    assert len(references) == 4
+    for reference in references:
+        assert client.get(f"/{reference}").status_code == 200, reference
+
+
+def test_ui_fonts_referenced_by_styles_are_served(client):
+    fonts = re.findall(r'url\("([^"]+)"\)', client.get("/ui/style.css").text)
+    assert len(fonts) == 2
+    for font in fonts:
+        resp = client.get(f"/ui/{font}")
+        assert resp.headers["content-type"] == "font/woff2"
+        assert resp.content.startswith(b"wOF2")
+
+
+def test_ui_media_types(client):
+    assert client.get("/ui/app.js").headers["content-type"].startswith("text/javascript")
+    assert client.get("/ui/logo.svg").headers["content-type"] == "image/svg+xml"
+
+
+@pytest.mark.parametrize("name", ["nope.js", "..%2Ffavicon.ico", "%2e%2e%2f%2e%2e%2fapi.py"])
+def test_ui_unknown_file_404(client, name):
+    assert client.get(f"/ui/{name}").status_code == 404
+
+
+def test_ui_loads_without_key(config):
+    client = TestClient(create_api(config, api_token=UI_TOKEN))
+    assert client.get("/").status_code == 200
+    assert client.get("/ui/app.js").status_code == 200
+
+
+# --- auth check -----------------------------------------------------------------
+
+def test_auth_not_required(client):
+    assert client.get("/auth").json() == {"required": False, "valid": True}
+
+
+@pytest.mark.parametrize(
+    "headers, valid",
+    [
+        ({}, False),
+        ({"Authorization": "Bearer wrong"}, False),
+        ({"Authorization": f"Basic {UI_TOKEN}"}, False),
+        ({"Authorization": f"Bearer {UI_TOKEN}"}, True),
+    ],
+)
+def test_auth_required(config, headers, valid):
+    client = TestClient(create_api(config, api_token=UI_TOKEN))
+    resp = client.get("/auth", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == {"required": True, "valid": valid}
+    assert resp.headers["cache-control"] == "no-store"
+
+
+def test_non_ascii_token_is_rejected_not_an_error(config):
+    client = TestClient(create_api(config, api_token=UI_TOKEN))
+    resp = client.get("/auth", headers={"Authorization": "Bearer clé".encode("latin-1")})
+    assert resp.json()["valid"] is False
+
+
+# --- host IPs -------------------------------------------------------------------
+
+def test_list_ip(config):
+    config.hosts["nas"].address = "192.0.2.10"
+    client = TestClient(create_api(config, address_book=AddressBook(config)))
+    body = client.get("/list").json()
+    assert body["nas"]["ip"] == "192.0.2.10"
+    assert body["workstation"]["ip"] is None
+
+
+def test_list_ip_needs_key_when_one_is_set(config):
+    config.hosts["nas"].address = "192.0.2.10"
+    client = TestClient(
+        create_api(config, api_token=UI_TOKEN, address_book=AddressBook(config))
+    )
+    assert client.get("/list").json()["nas"]["ip"] is None
+    resp = client.get("/list", headers={"Authorization": f"Bearer {UI_TOKEN}"})
+    assert resp.json()["nas"]["ip"] == "192.0.2.10"

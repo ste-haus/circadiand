@@ -11,12 +11,14 @@ from pathlib import Path
 import uvicorn
 
 from . import __version__
+from .addresses import AddressBook
 from .api import create_api
 from .config import ensure_config, load_config
 from .health import HealthMonitor
 from .keys import load_identity
 from .methods.ssh import ENV_SSH_KEY
 from .reload import DEFAULT_RELOAD_INTERVAL_SECONDS, ConfigStore, start_config_watcher
+from .state import STATE_FILENAME, StateFile
 from .utils import get_env_int, get_env_str
 
 ENV_CONFIG = "CIRCADIAND_CONFIG"
@@ -93,14 +95,18 @@ def main() -> None:
 
     # Background liveliness monitoring: one worker per host with a health config,
     # reconciled on reload. Starts probing immediately.
-    health_monitor = HealthMonitor(store)
+    health_monitor = HealthMonitor(store, StateFile(config_dir / STATE_FILENAME))
     health_monitor.start()
+
+    address_book = AddressBook(store)
+    address_book.start()
 
     app = create_api(
         store,
         api_token=api_token,
         public_key=public_key,
         health_monitor=health_monitor,
+        address_book=address_book,
         external_url=get_env_str(ENV_URL),
     )
     uvicorn.run(app, host=args.host, port=args.port)
