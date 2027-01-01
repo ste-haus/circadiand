@@ -1,6 +1,7 @@
 // URLs are relative so the page also works behind a proxy path prefix.
 const AUTH_URL = "auth";
 const LIST_URL = "list";
+const GROUPS_URL = "groups";
 
 const POLL_INTERVAL_MS = 5000;
 const REQUEST_TIMEOUT_MS = 10000;
@@ -44,6 +45,7 @@ const ARM_MS = 700;
 const NO_UPTIME = { ratio: null, hours: Array(24).fill(null) };
 const LABEL_UNMONITORED = "not monitored";
 const LABEL_NO_METHOD = "none";
+const LABEL_UNGROUPED = "Hosts";
 
 const byId = (id) => document.getElementById(id);
 
@@ -239,7 +241,9 @@ function updateUptime(strip, uptime) {
 const stateOf = (host) => HEALTH_TO_STATE[host?.health?.state] ?? STATE_UNKNOWN;
 
 let hosts = {};
+let groups = []; // [{ name, hosts }], in the order to show them
 const cards = new Map(); // host name -> list item
+const sections = new Map(); // group name -> section
 const pending = new Map(); // host name -> { action, deadline }
 const failures = new Map(); // host name -> { element, resolvedBy, warning }
 
@@ -368,6 +372,55 @@ function updateDuration(duration, name, state) {
   duration.title = `${state} since ${formatTimestamp(since)}`;
 }
 
+/**
+ * Sort the hosts into [group name, host names] pairs, leaving out empty groups. Groups
+ * keep the order of the config, and hosts without one keep the order of the host list.
+ */
+function arrangeHosts() {
+  const arranged = new Map(
+    groups.map((group) => [group.name, group.hosts.filter((name) => name in hosts)]),
+  );
+  const grouped = new Set([...arranged.values()].flat());
+  const ungrouped = Object.keys(hosts).filter((name) => !grouped.has(name));
+  arranged.set(LABEL_UNGROUPED, [...(arranged.get(LABEL_UNGROUPED) ?? []), ...ungrouped]);
+  return [...arranged].filter(([, members]) => members.length);
+}
+
+function createSection(group) {
+  const section = byId("host-group").content.firstElementChild.cloneNode(true);
+  section.querySelector(".group-name").textContent = group;
+  section.querySelector(".hosts").setAttribute("aria-label", group);
+  return section;
+}
+
+/** Put an element at a position in its parent, unless it's already there. */
+function placeAt(parent, index, element) {
+  const occupant = parent.children[index] ?? null;
+  if (occupant !== element) parent.insertBefore(element, occupant);
+}
+
+function renderSections() {
+  const arranged = arrangeHosts();
+  const focused = document.activeElement;
+  arranged.forEach(([group, members], index) => {
+    if (!sections.has(group)) sections.set(group, createSection(group));
+    const section = sections.get(group);
+    section.querySelector(".group-name").hidden = !groups.length;
+    placeAt(byId("hosts"), index, section);
+    const list = section.querySelector(".hosts");
+    members.forEach((name, position) => placeAt(list, position, cards.get(name)));
+  });
+
+  const shown = new Set(arranged.map(([group]) => group));
+  for (const [group, section] of sections) {
+    if (shown.has(group)) continue;
+    section.remove();
+    sections.delete(group);
+  }
+  // A card loses the focus when it moves to another group.
+  if (focused !== document.activeElement && focused.isConnected) focused.focus();
+}
+
 // Cards are reused between polls so that their animation doesn't restart.
 /** Draw the cards, from a new host list if there is one. */
 function renderHosts(latest = null) {
@@ -379,13 +432,11 @@ function renderHosts(latest = null) {
       cards.delete(name);
     }
   }
-  const list = byId("hosts");
-  Object.keys(hosts).forEach((name, index) => {
+  for (const name of Object.keys(hosts)) {
     if (!cards.has(name)) cards.set(name, createCard(name));
-    const item = cards.get(name);
-    updateCard(item, name);
-    if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
-  });
+    updateCard(cards.get(name), name);
+  }
+  renderSections();
   filterHosts();
   describeChosenHost();
 }
@@ -395,10 +446,17 @@ let hasLoaded = false;
 function filterHosts() {
   const term = byId("search").value.trim().toLowerCase();
   let matches = 0;
-  for (const [name, item] of cards) {
-    const isMatch = [name, hosts[name].ip ?? ""].some((text) => text.toLowerCase().includes(term));
-    item.hidden = !isMatch;
-    if (isMatch) matches += 1;
+  for (const [group, members] of arrangeHosts()) {
+    const groupText = groups.length ? group : "";
+    let groupMatches = 0;
+    for (const name of members) {
+      const texts = [name, hosts[name].ip ?? "", groupText];
+      const isMatch = texts.some((text) => text.toLowerCase().includes(term));
+      cards.get(name).hidden = !isMatch;
+      if (isMatch) groupMatches += 1;
+    }
+    sections.get(group).hidden = groupMatches === 0;
+    matches += groupMatches;
   }
   byId("no-matches").textContent = cards.size ? "No matches" : "No hosts";
   byId("no-matches").hidden = matches > 0 || !hasLoaded;
@@ -894,8 +952,9 @@ async function refresh() {
       askForKey(wasRejected ? "Saved key rejected" : "");
       return;
     }
-    const latest = await getJson(LIST_URL);
+    const [latest, latestGroups] = await Promise.all([getJson(LIST_URL), getJson(GROUPS_URL)]);
     hasLoaded = true;
+    groups = latestGroups;
     renderHosts(latest);
     showBanner("");
   } catch {

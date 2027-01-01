@@ -207,7 +207,15 @@ class AuthInfo(BaseModel):
     )
 
 
+class GroupInfo(BaseModel):
+    name: str
+    hosts: list[str] = Field(..., description="Hosts in the group, in the order they're configured.")
+
+
 class HostInfo(BaseModel):
+    group: Optional[str] = Field(
+        None, description="The group the host is in; null if it isn't in one."
+    )
     ip: Optional[str] = Field(
         None,
         description="The host's IP address; null if it isn't known, or if an API "
@@ -421,12 +429,26 @@ def create_api(
             ]
             show_ip = authorized and address_book is not None
             result[name] = HostInfo(
+                group=active.group_of(name),
                 ip=address_book.get(host.address) if show_ip else None,
                 methods=methods,
                 power=_resolved_power(active, name),
                 health=cached_health(name),
             )
         return result
+
+    @app.get(
+        "/groups",
+        response_model=list[GroupInfo],
+        tags=[TAG_HOSTS],
+        summary="List host groups and their hosts, in the order they're configured",
+    )
+    def list_groups() -> list[GroupInfo]:
+        # Intentionally unauthenticated: /list gives each host's group too.
+        return [
+            GroupInfo(name=name, hosts=members)
+            for name, members in current().groups.items()
+        ]
 
     @app.get(
         "/public-key",
@@ -578,7 +600,7 @@ def create_api(
             hostname=hostname, method=resolved.TYPE, action=action.value, detail=detail
         )
 
-    # Declared last so the literal GET routes (/list, /auth, /public-key, /favicon.ico,
+    # Declared last so the literal GET routes (/list, /groups, /auth, /public-key, /favicon.ico,
     # /docs, /redoc) and FastAPI's own /openapi.json win the match for a bare
     # depth-1 GET path.
     @app.get(

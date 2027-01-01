@@ -471,3 +471,47 @@ hosts:
     config = load_config(write(tmp_path, text))
     assert config.hosts["nas"].address == "10.0.0.10"
     assert config.hosts["wol-only"].address is None
+
+
+# --- groups ------------------------------------------------------------------
+
+def test_groups_keep_file_order(tmp_path):
+    extra = "  laptop: {methods: [{type: wol, mac: '22:22:33:44:55:66'}]}\n"
+    groups = "groups:\n  Zoo: [workstation, laptop]\n  Attic: [nas]\n"
+    config = load_config(write(tmp_path, VALID + extra + groups))
+    assert list(config.groups.items()) == [
+        ("Zoo", ["workstation", "laptop"]),
+        ("Attic", ["nas"]),
+    ]
+    assert config.group_of("nas") == "Attic"
+
+
+@pytest.mark.parametrize("groups", ["", "groups:\n"])
+def test_groups_are_optional(tmp_path, groups):
+    config = load_config(write(tmp_path, VALID + groups))
+    assert config.groups == {}
+    assert config.group_of("nas") is None
+
+
+@pytest.mark.parametrize(
+    "groups, message",
+    [
+        ("[nas]", "'groups' must be a mapping"),
+        ("Servers", "'groups' must be a mapping"),
+        ("{'': [nas]}", "non-empty string"),
+        ("{'  ': [nas]}", "non-empty string"),
+        ("{2024: [nas]}", "non-empty string"),
+        ("{Servers: nas}", "non-empty list"),
+        ("{Servers: {nas: workstation}}", "non-empty list"),
+        ("{Servers: }", "non-empty list"),
+        ("{Servers: []}", "non-empty list"),
+        ("{Servers: [ghost]}", "unknown host 'ghost'"),
+        ("{Servers: [NAS]}", "unknown host 'NAS'"),
+        ("{Servers: [[nas]]}", "unknown host"),
+        ("{Servers: [nas, nas]}", "group 'Servers' lists host 'nas' more than once"),
+        ("{Servers: [nas], Desk: [nas]}", "host 'nas' is in more than one group: 'Servers' and 'Desk'"),
+    ],
+)
+def test_invalid_groups(tmp_path, groups, message):
+    with pytest.raises(ConfigError, match=message):
+        load_config(write(tmp_path, f"{VALID}groups: {groups}\n"))

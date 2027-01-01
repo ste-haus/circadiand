@@ -9,6 +9,8 @@ Shape::
     health:                 # top-level global health default (optional)
       type: ping
       interval: 10
+    groups:                 # how the web UI arranges the hosts (optional)
+      Servers: [nas]
     hosts:
       nas:
         host: "192.168.1.10"  # the machine's address, shared by ssh/ping/...
@@ -34,8 +36,9 @@ to the BMC (a separate management IP), so it keeps its own ``host``.
 
 Parsing is strict and fails fast: unknown method types, duplicate types on a
 host, a per-host ``power`` naming a method the host doesn't define, a
-shared-host method with no host to use, or a malformed structure all raise
-:class:`ConfigError` at startup.
+shared-host method with no host to use, a group naming an unknown host, a host in
+more than one group, or a malformed structure all raise :class:`ConfigError` at
+startup.
 """
 
 import dataclasses
@@ -61,6 +64,7 @@ KEY_PRIVATE_KEY = "private_key"
 KEY_PUBLIC_KEY = "public_key"
 KEY_HEALTH = "health"
 KEY_INTERVAL = "interval"
+KEY_GROUPS = "groups"
 
 DEFAULT_HEALTH_INTERVAL_SECONDS = 10
 
@@ -97,6 +101,14 @@ class Config:
     power: dict[str, str]               # global action -> method type fallback
     identity: Identity = dataclasses.field(default_factory=Identity)
     health: Optional[Health] = None     # global health fallback
+    groups: dict[str, list[str]] = dataclasses.field(default_factory=dict)  # name -> hosts
+
+    def group_of(self, hostname: str) -> Optional[str]:
+        """Return the name of the group a host is in, or None."""
+        for group, members in self.groups.items():
+            if hostname in members:
+                return group
+        return None
 
     def get_host(self, hostname: str) -> Host:
         host = self.hosts.get(hostname)
@@ -204,6 +216,35 @@ def _parse_identity(block: Any) -> Identity:
         if value is not None and not isinstance(value, str):
             raise ConfigError(f"'{KEY_IDENTITY}.{key}' must be a string path")
     return Identity(private_key=private, public_key=public)
+
+
+def _parse_groups(block: Any, hosts: dict[str, Host]) -> dict[str, list[str]]:
+    """Parse the ``groups`` block (``{group: [host, ...]}``), keeping its order."""
+    if block is None:
+        return {}
+    if not isinstance(block, dict):
+        raise ConfigError(f"'{KEY_GROUPS}' must be a mapping")
+
+    group_by_host: dict[str, str] = {}
+    for group, members in block.items():
+        if not isinstance(group, str) or not group.strip():
+            raise ConfigError(
+                f"'{KEY_GROUPS}' has a name that is not a non-empty string: {group!r}"
+            )
+        if not isinstance(members, list) or not members:
+            raise ConfigError(f"group '{group}' must be a non-empty list of host names")
+        for member in members:
+            if not isinstance(member, str) or member not in hosts:
+                raise ConfigError(f"group '{group}' has unknown host '{member}'")
+            if member in group_by_host:
+                other = group_by_host[member]
+                if other == group:
+                    raise ConfigError(f"group '{group}' lists host '{member}' more than once")
+                raise ConfigError(
+                    f"host '{member}' is in more than one group: '{other}' and '{group}'"
+                )
+            group_by_host[member] = group
+    return {group: list(members) for group, members in block.items()}
 
 
 def _shared_address(methods: dict[str, Method]) -> Optional[str]:
@@ -360,4 +401,5 @@ def load_config(path: str | Path) -> Config:
         power=global_power,
         identity=identity,
         health=global_health,
+        groups=_parse_groups(raw.get(KEY_GROUPS), hosts),
     )

@@ -300,18 +300,32 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 [data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
 
 /* Hosts */
-.hosts {
-  display: grid;
+#hosts {
   --card-width: 19.25rem;
   --hosts-gap: 14px;
+}
+
+#hosts section:not([hidden]) ~ section { margin-top: 22px; }
+
+.hosts, .group-name {
+  display: grid;
   grid-template-columns: repeat(auto-fill, min(100%, var(--card-width)));
   justify-content: center;
   gap: var(--hosts-gap);
   /* Three across at most */
   max-width: calc(3 * var(--card-width) + 2 * var(--hosts-gap));
   margin: 0 auto;
-  padding: 0;
-  list-style: none;
+}
+
+.hosts { padding: 0; list-style: none; }
+
+/* On the same grid as the cards, so that it starts where they do */
+.group-name {
+  margin-bottom: 8px;
+  color: var(--text-soft);
+  font: 600 0.875rem/1.25 var(--font);
+  overflow-wrap: anywhere;
+  text-transform: lowercase;
 }
 
 .hosts li { display: flex; min-width: 0; border-radius: var(--radius); }
@@ -547,9 +561,9 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 }
 
 /* When circadiand can't be reached, nothing is known to be on now */
-[data-theme="dark"] .hosts[data-stale] { opacity: 0.85; }
-.hosts[data-stale] .card { filter: grayscale(1); }
-.hosts[data-stale] .card, .hosts[data-stale] .card .dot { animation: none; }
+[data-theme="dark"] #hosts[data-stale] { opacity: 0.85; }
+#hosts[data-stale] .card { filter: grayscale(1); }
+#hosts[data-stale] .card, #hosts[data-stale] .card .dot { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   /* An ellipsis needs text directly on the line */
@@ -561,12 +575,12 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 @media (max-width: 640px) {
   header, main { padding-inline: 16px; }
   .search { order: 1; flex: 1 0 100%; }
-  .hosts { --hosts-gap: 12px; }
+  #hosts { --hosts-gap: 12px; }
 }
 
 /* Too narrow for two cards, so one fills the width */
 @media (max-width: 677px) {
-  .hosts { grid-template-columns: minmax(0, 1fr); }
+  .hosts, .group-name { grid-template-columns: minmax(0, 1fr); }
 }
 
 .notice {

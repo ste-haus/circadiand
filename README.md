@@ -19,7 +19,7 @@ A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wa
 
 ![The web UI, with a card for each host](assets/web-ui.png)
 
-The root (`/`) serves a page with a card for every host: whether it's on or off, for how long, its name, its IP address, and a bar with a segment for each of the last 24 hours (bright if it was on, dimmer if it was on for part of the hour, faint if it was off, missing if there's no data). It refreshes every 5 seconds while it's visible, and the search field filters by name or IP.
+The root (`/`) serves a page with a card for every host: whether it's on or off, for how long, its name, its IP address, and a bar with a segment for each of the last 24 hours (bright if it was on, dimmer if it was on for part of the hour, faint if it was off, missing if there's no data). It refreshes every 5 seconds while it's visible, and the search field filters by name, IP or group. If the config has [groups](#groups), each one gets its own heading.
 
 - **Tap a card** to bring up a host that's off. Any other tap opens the host's power dialog, which has buttons to bring it up and down. It also shows when the host last changed, the share of the last 24 hours it was on, the methods used to bring it up and down, and why its state isn't known, if so. A button is dimmed if the host is already in that state, though it still works, and grey if the host has no way to do it. A lock on the card means that the host has no way to be brought out of its current state.
 - **Hold a card** on a touch screen, right-click it, or press Shift+F10 to open the dialog for any host, including one that's off.
@@ -30,7 +30,7 @@ The theme is dark unless you switch it, and the choice is kept in a cookie.
 
 If `CIRCADIAND_API_TOKEN` is set, the page asks for it before showing any hosts. The key is kept for the browser session, or in `localStorage` if you tick **Remember**. A remembered key is encrypted, with an encryption key that the browser won't export. That stops someone who browses or copies `localStorage`, **but it isn't real security**: anyone with full use of the browser profile can still use the key. Browsers only allow the encryption over HTTPS or on `localhost`, so elsewhere the key can't be remembered.
 
-The page only hides hosts from people using it. `GET /list` still answers without the key, minus the IP addresses.
+The page only hides hosts from people using it. `GET /list` still answers without the key, minus the IP addresses, and so does `GET /groups`.
 
 ## Endpoints
 
@@ -38,7 +38,8 @@ The page only hides hosts from people using it. `GET /list` still answers withou
 |--------|------|-------------|
 | GET | `/` | The [web UI](#web-ui). |
 | GET | `/auth` | Say whether an API key is required, and whether the one sent (if any) is valid. |
-| GET | `/list` | List configured hosts, their IP addresses, methods/actions, resolved power methods, and latest health status. Hosts are in alphabetical order, ignoring case. |
+| GET | `/groups` | List the [host groups](#groups) and the hosts in each. Both are in the order they're configured. |
+| GET | `/list` | List configured hosts, their groups, IP addresses, methods/actions, resolved power methods, and latest health status. Hosts are in alphabetical order, ignoring case. |
 | GET | `/public-key` | Return the circadiand SSH public key as plaintext. |
 | GET | `/scripts` | List the [host setup scripts](#host-setup-scripts) and their install commands. |
 | GET | `/scripts/{name}` | Download a setup script. |
@@ -168,7 +169,19 @@ hosts:
 
 Each host declares its address once as the top-level `host`; `ssh`, `ping`, and any other address-targeting method inherit it (set a method's own `host` only to override). `ipmi` is the exception — it targets the BMC's separate management IP, so it always carries its own `host`.
 
-Invalid config (unknown method type, duplicate type on a host, a `power` entry naming a method the host doesn't define, a shared-host method with no `host` to use, etc.) fails fast at startup.
+Invalid config (unknown method type, duplicate type on a host, a `power` entry naming a method the host doesn't define, a shared-host method with no `host` to use, a group naming an unknown host, a host in more than one group, etc.) fails fast at startup.
+
+### Groups
+
+Related hosts can be grouped together in the web UI with a top-level `groups` section:
+
+```yaml
+groups:
+  Servers: [nas, backup]
+  Computers: [workstation, laptop]
+```
+
+Groups, and the hosts in each, are shown in the order they're written. Hosts that aren't in a group go last, in alphabetical order, under "Hosts". Without any groups, all hosts are shown together in alphabetical order, with no heading. A host can't be in more than one group.
 
 ## Environment
 
@@ -185,7 +198,7 @@ Invalid config (unknown method type, duplicate type on a host, a `power` entry n
 
 ## Live reload
 
-The config file is watched for changes (mtime polling every `CIRCADIAND_RELOAD_INTERVAL` seconds, default 120; set to `0` to disable). On change, the host/method/power/health config is re-parsed and swapped in atomically with no restart and no dropped requests. A malformed edit is logged and the previous config is kept, so a bad file never takes the service down. The SSH identity is resolved once at startup and is **not** affected by reloads.
+The config file is watched for changes (mtime polling every `CIRCADIAND_RELOAD_INTERVAL` seconds, default 120; set to `0` to disable). On change, the host/method/power/health/group config is re-parsed and swapped in atomically with no restart and no dropped requests. A malformed edit is logged and the previous config is kept, so a bad file never takes the service down. The SSH identity is resolved once at startup and is **not** affected by reloads.
 
 ## Health checks
 
@@ -236,6 +249,7 @@ curl -s -w '\n%{http_code}\n' localhost:8000/nas
 curl -s localhost:8000/list
 # {
 #   "nas":{
+#     "group":"Servers",
 #     "ip":"192.168.1.10",
 #     "methods":[{"type":"wol","actions":["up"]},{"type":"ssh","actions":["down"]},{"type":"ping","actions":[]}],
 #     "power":{"up":"wol","down":"ssh"},
@@ -247,6 +261,7 @@ curl -s localhost:8000/list
 #     }
 #   },
 #   "workstation":{
+#     "group":null,
 #     "ip":"192.168.1.20",
 #     "methods":[{"type":"wol","actions":["up"]}],
 #     "power":{"up":"wol"},

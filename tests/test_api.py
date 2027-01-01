@@ -54,6 +54,38 @@ def test_list_sorts_hosts_by_name_ignoring_case():
     assert list(body) == ["mediabox", "mediaCenter", "nas", "Printer", "workstation"]
 
 
+def test_list_gives_group(client, config):
+    config.groups = {"Servers": ["nas"]}
+    body = client.get("/list").json()
+    assert body["nas"]["group"] == "Servers"
+    assert body["workstation"]["group"] is None
+
+
+def test_groups_and_their_hosts_keep_config_order():
+    names = ["workstation", "Printer", "nas", "backup"]
+    hosts = {name: make_host(name, [FakeMethod("wol", name, up=True)]) for name in names}
+    groups = {"Servers": ["nas", "backup"], "Desk": ["workstation", "Printer"]}
+    client = TestClient(create_api(Config(hosts=hosts, power={}, groups=groups)))
+
+    assert client.get("/groups").json() == [
+        {"name": "Servers", "hosts": ["nas", "backup"]},
+        {"name": "Desk", "hosts": ["workstation", "Printer"]},
+    ]
+
+
+def test_groups_empty_when_none_configured(client):
+    resp = client.get("/groups")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+def test_groups_and_list_need_no_key(config):
+    config.groups = {"Servers": ["nas"]}
+    client = TestClient(create_api(config, api_token=UI_TOKEN))
+    assert client.get("/groups").json() == [{"name": "Servers", "hosts": ["nas"]}]
+    assert client.get("/list").json()["nas"]["group"] == "Servers"
+
+
 def test_list_leaks_no_secrets(client):
     # FakeMethods carry no secrets, but the contract is that /list exposes only
     # type/actions/defaults — never connection details.
@@ -155,7 +187,7 @@ def test_openapi_schema(client):
     assert resp.status_code == 200
     schema = resp.json()
     assert schema["info"]["title"] == "circadiand"
-    assert {"/list", "/public-key", "/{hostname}/{action}"} <= set(schema["paths"])
+    assert {"/groups", "/list", "/public-key", "/{hostname}/{action}"} <= set(schema["paths"])
 
 
 # --- public key --------------------------------------------------------------
@@ -200,9 +232,14 @@ def test_api_reflects_configstore_swap(tmp_path):
     # Swap the live config the way reload() does internally.
     two_a = make_host("alpha", [FakeMethod("wol", "alpha", up=True)], {ACTION_UP: "wol"})
     two_b = make_host("beta", [FakeMethod("wol", "beta", up=True)], {ACTION_UP: "wol"})
-    store._config = Config(hosts={"alpha": two_a, "beta": two_b}, power={})
+    store._config = Config(
+        hosts={"alpha": two_a, "beta": two_b},
+        power={},
+        groups={"Greek": ["beta", "alpha"]},
+    )
 
     assert set(client.get("/list").json()) == {"alpha", "beta"}
+    assert client.get("/groups").json() == [{"name": "Greek", "hosts": ["beta", "alpha"]}]
 
 
 # --- health status: GET /{hostname} ------------------------------------------
