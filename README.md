@@ -46,7 +46,7 @@ The page only hides hosts from people using it. `GET /list` still answers withou
 | GET | `/{host}` | Return the host's latest liveliness status (see [Health checks](#health-checks)). |
 | POST | `/{host}/{action}?method={method}` | Power a host `up` or `down`. |
 
-`action` is `up` or `down`. The `method` query param is optional; when omitted it resolves in order: explicit `?method=` → host `power.{up,down}` → global `defaults.power.{up,down}`. If nothing resolves the request is a 400. Examples:
+`action` is `up` or `down`. The `method` query param is optional; when omitted it resolves in order: explicit `?method=` → host `power.{up,down}` → global `defaults.power.{up,down}`. If nothing resolves, or the host has the action [turned off](#turning-an-action-off), the request is a 400. Examples:
 
 ```bash
 curl -X POST localhost:8000/nas/up                 # uses nas's power.up method
@@ -148,8 +148,8 @@ A YAML file injected into the container. If no file exists at `CIRCADIAND_CONFIG
 ```yaml
 defaults:
   power:                       # global fallback method per action
-    up: wol
-    down: ssh
+    up: wol                    # the default if this is left out
+    down: none                 # likewise; none means no method
 hosts:
   nas:
     host: "192.168.1.10"       # the machine's address, shared by ssh/ping/...
@@ -170,6 +170,20 @@ hosts:
 Each host declares its address once as the top-level `host`; `ssh`, `ping`, and any other address-targeting method inherit it (set a method's own `host` only to override). `ipmi` is the exception — it targets the BMC's separate management IP, so it always carries its own `host`.
 
 Invalid config (unknown method type, duplicate type on a host, a `power` entry naming a method the host doesn't define, a shared-host method with no `host` to use, a group naming an unknown host, a host in more than one group, etc.) fails fast at startup.
+
+### Turning an action off
+
+Use `none` in place of a method in `power`. It takes no settings and doesn't need an entry under `methods`:
+
+```yaml
+hosts:
+  nas:
+    power:
+      up: ipmi
+      down: none
+```
+
+On a host, this refuses every request for the action, including one that names a method with `?method=`. In `defaults.power`, it only means that there's no fallback: hosts can still set their own method, and requests can still name one. If `defaults.power` leaves an action out, `up` is `wol` and `down` is `none`.
 
 ### Groups
 

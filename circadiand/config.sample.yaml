@@ -9,11 +9,13 @@
 #   public_key: /config/circadiand.pub
 
 # Global power defaults pick the method per action for any host that doesn't
-# set its own, so you don't repeat e.g. "down: ssh" on every host.
+# set its own, so you don't repeat e.g. "up: wol" on every host. These are also the
+# values used if you leave them out. "none" means no method, so a host can only be
+# brought down if it says how.
 defaults:
   power:
     up: wol
-    down: ssh
+    down: none
 
 # Monitor every host that defines the named method (unless the host sets its
 # own health below). Shorthand for {type: ping, interval: 10}.
@@ -54,8 +56,10 @@ hosts:
 
   workstation:
     host: "192.168.1.20"
-    # No per-host power -> inherits defaults.power (up=wol, down=ssh) and the
+    # No power.up -> inherits defaults.power.up (wol). Likewise, it inherits the
     # global health default (ping) because it defines a ping method below.
+    power:
+      down: ssh
     methods:
       - type: wol
         mac: "11:22:33:44:55:66"
@@ -88,4 +92,14 @@ hosts:
         mac: "77:88:99:aa:bb:cc"     # the wired (dock/Ethernet) NIC
         username: "circadiand"
         wake_timeout: 20             # optional, seconds to keep trying (default 20)
+      - type: ping
+
+  router:
+    host: "192.168.1.60"
+    # Never brought down, even by a request that names a method, such as ?method=ssh.
+    power:
+      down: none
+    methods:
+      - type: wol
+        mac: "33:44:55:66:77:88"
       - type: ping

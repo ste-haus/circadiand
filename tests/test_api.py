@@ -145,6 +145,19 @@ def test_no_default_400():
     assert resp.status_code == 400
 
 
+@pytest.mark.parametrize("params", [{}, {"method": "ssh"}])
+def test_disabled_action_400(params):
+    ssh = FakeMethod("ssh", "box", down=True)
+    host = make_host("box", [FakeMethod("wol", "box", up=True), ssh], {"down": "none"})
+    client = TestClient(create_api(Config(hosts={"box": host}, power={"up": "wol", "down": "ssh"})))
+
+    resp = client.post("/box/down", params=params)
+    assert resp.status_code == 400
+    assert "disabled" in resp.text
+    assert ssh.calls == []
+    assert client.get("/list").json()["box"]["power"] == {"up": "wol"}
+
+
 def test_driver_failure_502():
     failing = FakeMethod(
         "ssh", "box", down=True, raises=ExecutionError("ssh", "down", "timeout")

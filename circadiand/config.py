@@ -4,8 +4,8 @@ Shape::
 
     defaults:
       power:                # global fallback method per action (optional)
-        up: wol
-        down: ssh
+        up: wol             # the default if this is left out
+        down: none          # likewise; none means no method
     health:                 # top-level global health default (optional)
       type: ping
       interval: 10
@@ -34,6 +34,10 @@ Most methods target the machine's primary address, so it lives once as the
 host-level ``host`` and ssh/ping/... inherit it. ipmi is the exception: it talks
 to the BMC (a separate management IP), so it keeps its own ``host``.
 
+A ``power`` method can be ``none``, which isn't listed under ``methods``. On a host
+it turns the action off, even for requests that name a method. As a global default
+it only means that there's no fallback.
+
 Parsing is strict and fails fast: unknown method types, duplicate types on a
 host, a per-host ``power`` naming a method the host doesn't define, a
 shared-host method with no host to use, a group naming an unknown host, a host in
@@ -48,8 +52,21 @@ from typing import Any, Optional
 
 import yaml
 
-from .errors import ConfigError, HostNotFound, MethodNotFound, NoDefaultMethod
-from .methods import ACTION_CHECK, ACTIONS, METHOD_REGISTRY, Method
+from .errors import (
+    ActionDisabled,
+    ConfigError,
+    HostNotFound,
+    MethodNotFound,
+    NoDefaultMethod,
+)
+from .methods import (
+    ACTION_CHECK,
+    ACTION_DOWN,
+    ACTION_UP,
+    ACTIONS,
+    METHOD_REGISTRY,
+    Method,
+)
 
 SAMPLE_CONFIG_FILENAME = "config.sample.yaml"
 
@@ -67,6 +84,10 @@ KEY_INTERVAL = "interval"
 KEY_GROUPS = "groups"
 
 DEFAULT_HEALTH_INTERVAL_SECONDS = 10
+
+# Stands in for a method type in a ``power`` block
+POWER_NONE = "none"
+DEFAULT_POWER = {ACTION_UP: "wol", ACTION_DOWN: POWER_NONE}
 
 # The web UI's heading for hosts that aren't in a group. Headings are shown in lowercase.
 RESERVED_GROUP_NAME = "hosts"
@@ -123,15 +144,19 @@ class Config:
         """Resolve the Method to run for an action.
 
         Order: explicit request -> host power -> global power default. Raises
-        NoDefaultMethod (400) if nothing resolves, MethodNotFound (404) if the
-        resolved type isn't defined on the host.
+        ActionDisabled (400) if the host's power is none for the action, even for
+        an explicit request, NoDefaultMethod (400) if nothing resolves, and
+        MethodNotFound (404) if the resolved type isn't defined on the host.
         """
         host = self.get_host(hostname)
+        host_default = host.power.get(action)
+        if host_default == POWER_NONE:
+            raise ActionDisabled(hostname, action)
         if requested:
             method_type = requested
         else:
-            method_type = host.power.get(action) or self.power.get(action)
-            if not method_type:
+            method_type = host_default or self.power.get(action)
+            if not method_type or method_type == POWER_NONE:
                 raise NoDefaultMethod(hostname, action)
         method = host.methods.get(method_type)
         if method is None:
@@ -306,7 +331,7 @@ def _parse_host(name: str, block: Any) -> Host:
 
     power = _parse_power(block.get(KEY_POWER), f"host '{name}'")
     for action, method_type in power.items():
-        if method_type not in methods:
+        if method_type != POWER_NONE and method_type not in methods:
             raise ConfigError(
                 f"host '{name}' {KEY_POWER} for '{action}' is '{method_type}' "
                 f"but that method is not defined on the host"
@@ -373,8 +398,8 @@ def load_config(path: str | Path) -> Config:
     power_block = defaults_block.get(KEY_POWER) if defaults_block else None
     global_power = _parse_power(power_block, KEY_DEFAULTS)
     for action, method_type in global_power.items():
-        if method_type not in METHOD_REGISTRY:
-            known = ", ".join(sorted(METHOD_REGISTRY)) or "none"
+        if method_type != POWER_NONE and method_type not in METHOD_REGISTRY:
+            known = ", ".join(sorted([*METHOD_REGISTRY, POWER_NONE]))
             raise ConfigError(
                 f"{KEY_DEFAULTS} {KEY_POWER} for '{action}' is unknown method type "
                 f"'{method_type}' (known types: {known})"
@@ -405,7 +430,7 @@ def load_config(path: str | Path) -> Config:
     hosts = {name: _parse_host(name, block) for name, block in hosts_block.items()}
     return Config(
         hosts=hosts,
-        power=global_power,
+        power={**DEFAULT_POWER, **global_power},
         identity=identity,
         health=global_health,
         groups=_parse_groups(raw.get(KEY_GROUPS), hosts),
