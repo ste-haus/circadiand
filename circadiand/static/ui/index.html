@@ -30,6 +30,13 @@
     <input id="search" class="search" type="search" placeholder="Search" aria-label="Search hosts by name, IP or group" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <nav>
       <a href="docs">Docs</a>
+      <div id="install" class="install" hidden>
+        <button id="install-toggle" type="button" aria-expanded="false" aria-controls="install-menu">
+          Install
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <ul id="install-menu" role="list" aria-label="Copy an install command" hidden></ul>
+      </div>
       <button id="theme-toggle" class="icon-button" type="button">
         <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>

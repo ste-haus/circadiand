@@ -2,6 +2,7 @@
 const AUTH_URL = "auth";
 const LIST_URL = "list";
 const GROUPS_URL = "groups";
+const SCRIPTS_URL = "scripts";
 
 const POLL_INTERVAL_MS = 5000;
 const REQUEST_TIMEOUT_MS = 10000;
@@ -151,13 +152,16 @@ let serverClockOffsetMs = 0;
 
 const authHeaders = (key) => (key ? { Authorization: `Bearer ${key}` } : {});
 
+/** The server answered, but with an error. */
+class StatusError extends Error {}
+
 async function getJson(url, key = apiKey) {
   const response = await fetch(url, {
     headers: authHeaders(key),
     cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  if (!response.ok) throw new StatusError(`${url} returned ${response.status}`);
 
   // Durations use the server's clock, in case this device's is wrong.
   const serverTime = Date.parse(response.headers.get("Date") ?? "");
@@ -532,7 +536,7 @@ function announce(text) {
   announcerTimer = setTimeout(() => (byId("announcer").textContent = ""), TOAST_MS);
 }
 
-const toasts = new Map(); // host name -> { element, timer, shownAt }
+const toasts = new Map(); // host name or COPY_TOAST -> { element, timer, shownAt }
 
 function clearToast(name) {
   const shown = toasts.get(name);
@@ -942,6 +946,89 @@ async function submitKey(event) {
   }
 }
 
+// --- Install menu ------------------------------------------------------------
+
+// Not a string, which could be the name of a host
+const COPY_TOAST = Symbol("copy");
+
+const installToggle = byId("install-toggle");
+const installMenu = byId("install-menu");
+let isMenuSettled = false;
+
+function toggleInstallMenu(isOpen) {
+  installMenu.hidden = !isOpen;
+  installToggle.setAttribute("aria-expanded", String(isOpen));
+}
+
+async function copyText(text) {
+  // Browsers only offer the clipboard API over HTTPS or on localhost.
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const field = document.createElement("textarea");
+  field.className = "visually-hidden";
+  field.readOnly = true;
+  field.value = text;
+  document.body.append(field);
+  field.select();
+  const isCopied = document.execCommand("copy");
+  field.remove();
+  if (!isCopied) throw new Error("the browser refused to copy");
+}
+
+async function copyCommand(label, command) {
+  let message = `Copied the ${label} install command.`;
+  try {
+    await copyText(command);
+  } catch (error) {
+    console.warn("couldn't copy the install command", error);
+    message = `Couldn't copy the ${label} install command.`;
+  }
+  toggleInstallMenu(false);
+  installToggle.focus();
+  toast(COPY_TOAST, [message]);
+}
+
+function createInstallItem({ platform, description, command }) {
+  const label = platform[0].toUpperCase() + platform.slice(1);
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.title = description;
+  button.addEventListener("click", () => copyCommand(label, command));
+  item.append(button);
+  return item;
+}
+
+/** Fill the menu ahead of time, because Safari only allows copying right after a click. */
+async function loadScripts() {
+  if (isMenuSettled) return;
+  try {
+    const scripts = await getJson(SCRIPTS_URL);
+    installMenu.replaceChildren(...scripts.map(createInstallItem));
+    byId("install").hidden = !scripts.length;
+    isMenuSettled = true;
+  } catch (error) {
+    // Without an SSH key there are no scripts, and asking again won't change that.
+    isMenuSettled = error instanceof StatusError;
+  }
+}
+
+installToggle.addEventListener("click", () => toggleInstallMenu(installMenu.hidden));
+document.addEventListener("pointerdown", (event) => {
+  if (!byId("install").contains(event.target)) toggleInstallMenu(false);
+});
+byId("install").addEventListener("focusout", ({ relatedTarget }) => {
+  if (relatedTarget && !byId("install").contains(relatedTarget)) toggleInstallMenu(false);
+});
+byId("install").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || installMenu.hidden) return;
+  toggleInstallMenu(false);
+  installToggle.focus();
+});
+
 // --- Main loop ---------------------------------------------------------------
 
 let isRefreshing = false;
@@ -963,6 +1050,7 @@ async function refresh() {
     groups = latestGroups;
     renderHosts(latest);
     showBanner("");
+    loadScripts();
   } catch {
     showBanner(
       cards.size
