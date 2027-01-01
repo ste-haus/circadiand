@@ -17,7 +17,7 @@ A small REST service for powering hosts **on** (Wake-on-LAN, IPMI, macOS full wa
 
 ## Web UI
 
-![The web UI, with a card for each host](assets/web-ui.png)
+![The web UI, with a card for each host, arranged in groups](assets/web-ui.png)
 
 The root (`/`) serves a page with a card for every host: whether it's on or off, for how long, its name, its IP address, and a bar with a segment for each of the last 24 hours (bright if it was on, dimmer if it was on for part of the hour, faint if it was off, missing if there's no data). It refreshes every 5 seconds while it's visible, and the search field filters by name, IP or group. If the config has [groups](#groups), each one gets its own heading.
 

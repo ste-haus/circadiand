@@ -401,6 +401,7 @@ function placeAt(parent, index, element) {
 function renderSections() {
   const arranged = arrangeHosts();
   const focused = document.activeElement;
+  const isKeyboardFocus = focused.matches(":focus-visible");
   arranged.forEach(([group, members], index) => {
     if (!sections.has(group)) sections.set(group, createSection(group));
     const section = sections.get(group);
@@ -417,7 +418,9 @@ function renderSections() {
     sections.delete(group);
   }
   // A card loses the focus when it moves to another group.
-  if (focused !== document.activeElement && focused.isConnected) focused.focus();
+  if (focused !== document.activeElement && focused.isConnected) {
+    focused.focus({ preventScroll: !isKeyboardFocus });
+  }
 }
 
 // Cards are reused between polls so that their animation doesn't restart.
@@ -442,15 +445,19 @@ function renderHosts(latest = null) {
 
 let hasLoaded = false;
 
+const hasWordStartingWith = (text, term) =>
+  [...text.matchAll(/[\p{L}\p{N}]+/gu)].some((word) => text.startsWith(term, word.index));
+
 function filterHosts() {
   const term = byId("search").value.trim().toLowerCase();
   let matches = 0;
   for (const [group, members] of arrangeHosts()) {
-    const groupText = groups.length ? group : "";
+    const isGroupMatch = groups.length > 0 && hasWordStartingWith(group.toLowerCase(), term);
     let groupMatches = 0;
     for (const name of members) {
-      const texts = [name, hosts[name].ip ?? "", groupText];
-      const isMatch = texts.some((text) => text.toLowerCase().includes(term));
+      const texts = [name, hosts[name].ip ?? ""];
+      const isMatch =
+        isGroupMatch || texts.some((text) => text.toLowerCase().includes(term));
       cards.get(name).hidden = !isMatch;
       if (isMatch) groupMatches += 1;
     }
