@@ -293,14 +293,68 @@ nav { gap: 4px; margin: 0 -7px 0 auto; font-size: 0.8125rem; }
 /* The logo file is white */
 [data-theme="light"] .logo { filter: invert(1); }
 
-nav a {
+nav a, #install-toggle {
   padding: 8px;
+  font: inherit;
   line-height: 1.25rem;
   color: var(--text-soft);
   text-decoration: none;
 }
 
-nav a:hover { color: var(--text); text-decoration: underline; }
+nav a:hover, #install-toggle:hover { color: var(--text); text-decoration: underline; }
+
+.install { position: relative; }
+
+#install-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+#install-toggle svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#install-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+#install-menu {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+
+#install-menu button {
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#install-menu button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 
 .icon-button {
   display: grid;
@@ -799,7 +853,7 @@ dialog input[aria-invalid="true"] { border-color: var(--error); }
 /* Fingers need more room than a mouse pointer */
 @media (pointer: coarse) {
   .icon-button, .close, .dismiss { width: 40px; height: 40px; }
-  .more, .choice, .search, .checkbox, dialog input[type="password"] { min-height: 40px; }
+  .more, .choice, .search, .checkbox, #install-menu button, dialog input[type="password"] { min-height: 40px; }
   nav { margin-right: -11px; }
   /* iOS zooms the page when a focused field's text is under 16px */
   .search, dialog input[type="password"] { font-size: 1rem; }

@@ -26,6 +26,8 @@ The root (`/`) serves a page with a card for every host: whether it's on or off,
 
 While circadiand brings a host up or down, its card shows "turning on…" or "turning off…" until a health check sees the change, for up to two minutes. If the request fails, a red message says so and the card is outlined in red. If the host hasn't changed by then, or circadiand stops answering, they're amber, since the host may still get there. Messages and outlines stay until you dismiss the message, try again, or the host changes, except that the message about a host that hasn't changed goes away after 5 seconds and leaves the outline. A host without a health check can't show whether it changed, so its message goes away after a few seconds.
 
+**Install**, next to the link to the API docs, lists the [host setup scripts](#host-setup-scripts). Pick one to copy its one-line install command, ready to paste into a terminal on the host. The menu is hidden if circadiand has no SSH public key, since the scripts need one.
+
 The theme is dark unless you switch it, and the choice is kept in a cookie.
 
 If `CIRCADIAND_API_TOKEN` is set, the page asks for it before showing any hosts. The key is kept for the browser session, or in `localStorage` if you tick **Remember**. A remembered key is encrypted, with an encryption key that the browser won't export. That stops someone who browses or copies `localStorage`, **but it isn't real security**: anyone with full use of the browser profile can still use the key. Browsers only allow the encryption over HTTPS or on `localhost`, so elsewhere the key can't be remembered.
