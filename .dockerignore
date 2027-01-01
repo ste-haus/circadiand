@@ -11,4 +11,5 @@ __pycache__
 htmlcov
 .DS_Store
 config.yaml
+state.json
 keys

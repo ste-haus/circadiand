@@ -445,3 +445,29 @@ hosts:
 """
     with pytest.raises(ConfigError, match="missing a string 'type'"):
         load_config(write(tmp_path, text))
+
+
+def test_host_address(tmp_path):
+    config = load_config(write(tmp_path, VALID))
+    assert config.hosts["nas"].address == "10.0.0.10"
+
+
+def test_host_address_falls_back_to_a_method_on_the_machine(tmp_path):
+    text = """
+hosts:
+  nas:
+    methods:
+      - type: ipmi
+        host: "10.0.0.5"
+        username: admin
+        password: secret
+      - type: ping
+        host: "10.0.0.10"
+  wol-only:
+    methods:
+      - type: wol
+        mac: "11:22:33:44:55:66"
+"""
+    config = load_config(write(tmp_path, text))
+    assert config.hosts["nas"].address == "10.0.0.10"
+    assert config.hosts["wol-only"].address is None

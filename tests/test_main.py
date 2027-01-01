@@ -39,10 +39,14 @@ def test_main_loads_config_and_runs(monkeypatch, tmp_path):
     private.write_text("PRIVATE")
     public.write_text("ssh-ed25519 AAAA circadiand")
 
+    # A copy, because the service writes files next to its config.
+    config = tmp_path / "config.yaml"
+    config.write_text(SAMPLE_CONFIG.read_text())
+
     monkeypatch.setenv("CIRCADIAND_SSH_KEY", str(private))
     monkeypatch.setattr(main_module.uvicorn, "run", fake_run)
     monkeypatch.setattr(
-        "sys.argv", ["circadiand", "--config", str(SAMPLE_CONFIG), "--port", "9999"]
+        "sys.argv", ["circadiand", "--config", str(config), "--port", "9999"]
     )
 
     main_module.main()

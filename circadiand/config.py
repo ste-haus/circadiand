@@ -88,6 +88,7 @@ class Host:
     methods: dict[str, Method]          # method type -> instance
     power: dict[str, str]               # action -> method type (subset of ACTIONS)
     health: Optional[Health] = None     # per-host health override
+    address: Optional[str] = None       # the machine's primary address, name or IP
 
 
 @dataclasses.dataclass
@@ -205,6 +206,14 @@ def _parse_identity(block: Any) -> Identity:
     return Identity(private_key=private, public_key=public)
 
 
+def _shared_address(methods: dict[str, Method]) -> Optional[str]:
+    """Return the address of the first method that targets the machine itself."""
+    for method in methods.values():
+        if method.USES_SHARED_HOST:
+            return method.host
+    return None
+
+
 def _parse_host(name: str, block: Any) -> Host:
     if not isinstance(block, dict):
         raise ConfigError(f"host '{name}' must be a mapping")
@@ -270,7 +279,13 @@ def _parse_host(name: str, block: Any) -> Host:
                 f"does not support liveliness checks"
             )
 
-    return Host(name=name, methods=methods, power=power, health=health)
+    return Host(
+        name=name,
+        methods=methods,
+        power=power,
+        health=health,
+        address=host_addr or _shared_address(methods),
+    )
 
 
 def sample_config_text() -> str:

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import secrets
 from enum import Enum
 from importlib.resources import files
 from typing import Optional, Union
@@ -12,12 +13,13 @@ from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
 )
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, scripts
+from .addresses import AddressBook
 from .config import Config
 from .errors import (
     ExecutionError,
@@ -48,6 +50,7 @@ TAG_POWER = "power"
 TAG_IDENTITY = "identity"
 TAG_HEALTH = "health"
 TAG_SCRIPTS = "scripts"
+TAG_AUTH = "auth"
 
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
@@ -75,6 +78,39 @@ FAVICON_MEDIA_TYPE = "image/x-icon"
 FAVICON_CACHE_CONTROL = "public, max-age=86400"
 # Read once at import; shipped as package data (see setup.cfg).
 FAVICON = files(__package__).joinpath("static/favicon.ico").read_bytes()
+
+# The web UI, read once at import. Names map to media types so that a request can
+# only ever select one of these files.
+UI_URL = "/ui"
+UI_INDEX = "index.html"
+FONT_MEDIA_TYPE = "font/woff2"
+UI_MEDIA_TYPES = {
+    UI_INDEX: "text/html; charset=utf-8",
+    "app.js": "text/javascript; charset=utf-8",
+    "theme.js": "text/javascript; charset=utf-8",
+    "style.css": "text/css; charset=utf-8",
+    "logo.svg": "image/svg+xml",
+    "open-sans-light.woff2": FONT_MEDIA_TYPE,
+    "open-sans-semibold.woff2": FONT_MEDIA_TYPE,
+}
+UI_FILES = {
+    name: files(__package__).joinpath("static/ui", name).read_bytes()
+    for name in UI_MEDIA_TYPES
+}
+UI_HEADERS = {
+    # The files change together, so a browser must not mix two versions.
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+        "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+        "frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+# Fonts don't change between versions, and refetching them makes the text flicker.
+FONT_HEADERS = {**UI_HEADERS, "Cache-Control": "public, max-age=2592000"}
+
 LOG_VALUE_SPECIAL_CHARS = ('"', "=")
 
 
@@ -121,12 +157,30 @@ class _NamedHost(BaseModel):
     hostname: str
 
 
+class UptimeInfo(BaseModel):
+    ratio: Optional[float] = Field(
+        None,
+        description="Share of the last 24 hours spent alive, from 0 to 1, leaving out "
+        "any time when the state wasn't known.",
+    )
+    hours: list[Optional[float]] = Field(
+        ...,
+        description="The same for each hour, oldest first; null where not known.",
+    )
+
+
 class HealthSummary(BaseModel):
     state: str = Field(..., description="Liveliness state: alive, dead, or unknown.")
     method: str = Field(..., description="Method type used to probe the host.")
     interval: int = Field(..., description="Probe interval in seconds.")
     checked_at: Optional[str] = Field(
         None, description="UTC ISO-8601 timestamp of the last probe, if any."
+    )
+    since: Optional[str] = Field(
+        None, description="UTC ISO-8601 timestamp of when the current state began."
+    )
+    uptime: Optional[UptimeInfo] = Field(
+        None, description="How much of the last 24 hours the host was alive."
     )
     detail: Optional[str] = Field(
         None, description="Down or error message when the host is not alive."
@@ -141,7 +195,19 @@ class HostHealth(HealthSummary, _NamedHost):
     )
 
 
+class AuthInfo(BaseModel):
+    required: bool = Field(..., description="Whether an API key is configured.")
+    valid: bool = Field(
+        ..., description="Whether this request may use protected endpoints."
+    )
+
+
 class HostInfo(BaseModel):
+    ip: Optional[str] = Field(
+        None,
+        description="The host's IP address; null if it isn't known, or if an API "
+        "key is configured and the request didn't send it.",
+    )
     methods: list[MethodInfo]
     power: dict[str, str] = Field(
         default_factory=dict,
@@ -178,6 +244,7 @@ def create_api(
     public_key: Optional[str] = None,
     health_monitor: Optional[HealthMonitor] = None,
     external_url: Optional[str] = None,
+    address_book: Optional[AddressBook] = None,
 ) -> FastAPI:
     # Sort operations and tags alphabetically in the Swagger UI so the endpoint
     # list is stable and easy to scan (routes are declared in match-priority
@@ -202,12 +269,17 @@ def create_api(
     def current() -> Config:
         return store.config if store is not None else config
 
-    async def require_auth(
+    async def is_authorized(
         credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-    ) -> None:
+    ) -> bool:
         if not api_token:
-            return
-        if credentials is None or credentials.credentials != api_token:
+            return True
+        return credentials is not None and secrets.compare_digest(
+            credentials.credentials.encode(), api_token.encode()
+        )
+
+    async def require_auth(authorized: bool = Depends(is_authorized)) -> None:
+        if not authorized:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="invalid or missing bearer token",
@@ -239,9 +311,35 @@ def create_api(
         return request.scope.get("root_path", "").rstrip("/")
 
     @app.get("/", include_in_schema=False)
-    def root() -> RedirectResponse:
-        # Send the bare root to the interactive API docs.
-        return RedirectResponse(url=DOCS_URL)
+    def root() -> Response:
+        return ui_file(UI_INDEX)
+
+    @app.get(UI_URL + "/{name}", include_in_schema=False)
+    def ui_file(name: str) -> Response:
+        # Unauthenticated: the page has to load before it can ask for the key.
+        content = UI_FILES.get(name)
+        if content is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="unknown file"
+            )
+        media_type = UI_MEDIA_TYPES[name]
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers=FONT_HEADERS if media_type == FONT_MEDIA_TYPE else UI_HEADERS,
+        )
+
+    @app.get(
+        "/auth",
+        response_model=AuthInfo,
+        tags=[TAG_AUTH],
+        summary="Check whether an API key is required, and whether yours is valid",
+    )
+    def auth_info(
+        response: Response, authorized: bool = Depends(is_authorized)
+    ) -> AuthInfo:
+        response.headers["Cache-Control"] = "no-store"
+        return AuthInfo(required=bool(api_token), valid=authorized)
 
     @app.get(FAVICON_URL, include_in_schema=False)
     def favicon() -> Response:
@@ -295,7 +393,7 @@ def create_api(
         tags=[TAG_HOSTS],
         summary="List configured hosts, their methods, and latest health",
     )
-    def list_hosts() -> dict[str, HostInfo]:
+    def list_hosts(authorized: bool = Depends(is_authorized)) -> dict[str, HostInfo]:
         active = current()
         result: dict[str, HostInfo] = {}
         by_name = sorted(active.hosts.items(), key=lambda item: item[0].casefold())
@@ -307,7 +405,9 @@ def create_api(
                 )
                 for method in host.methods.values()
             ]
+            show_ip = authorized and address_book is not None
             result[name] = HostInfo(
+                ip=address_book.get(host.address) if show_ip else None,
                 methods=methods,
                 power=_resolved_power(active, name),
                 health=cached_health(name),
@@ -464,7 +564,7 @@ def create_api(
             hostname=hostname, method=resolved.TYPE, action=action.value, detail=detail
         )
 
-    # Declared last so the literal GET routes (/list, /public-key, /favicon.ico,
+    # Declared last so the literal GET routes (/list, /auth, /public-key, /favicon.ico,
     # /docs, /redoc) and FastAPI's own /openapi.json win the match for a bare
     # depth-1 GET path.
     @app.get(
@@ -512,6 +612,12 @@ def create_api(
             method=result.method,
             interval=result.interval,
             checked_at=result.checked_at,
+            since=result.since,
+            uptime=(
+                UptimeInfo.model_validate(result.uptime, from_attributes=True)
+                if result.uptime is not None
+                else None
+            ),
             detail=result.detail,
             samples=[
                 HealthSampleInfo(
