@@ -4,6 +4,7 @@ import pytest
 
 from circadiand.config import ensure_config, load_config, sample_config_text
 from circadiand.errors import (
+    ActionDisabled,
     ConfigError,
     HostNotFound,
     MethodNotFound,
@@ -517,3 +518,58 @@ def test_groups_are_optional(tmp_path, groups):
 def test_invalid_groups(tmp_path, groups, message):
     with pytest.raises(ConfigError, match=message):
         load_config(write(tmp_path, f"{VALID}groups: {groups}\n"))
+
+
+# --- power: none -------------------------------------------------------------
+
+NONE_HOST = """
+hosts:
+  box:
+    host: "10.0.0.30"
+    {power}
+    methods:
+      - type: wol
+        mac: "aa:aa:aa:aa:aa:aa"
+      - type: ssh
+"""
+
+
+@pytest.mark.parametrize("action, method", [(ACTION_UP, "wol"), (ACTION_DOWN, "ssh")])
+@pytest.mark.parametrize("name_method", [False, True])
+def test_host_none_disables_action(tmp_path, action, method, name_method):
+    defaults = "defaults: {power: {up: wol, down: ssh}}\n"
+    text = defaults + NONE_HOST.format(power=f"power: {{{action}: none}}")
+    config = load_config(write(tmp_path, text))
+    with pytest.raises(ActionDisabled, match=f"'{action}' is disabled for host 'box'"):
+        config.resolve("box", action, method if name_method else None)
+
+
+@pytest.mark.parametrize("defaults", ["", "defaults: {power: {down: none}}\n"])
+def test_default_none_is_only_a_fallback(tmp_path, defaults):
+    config = load_config(write(tmp_path, defaults + NONE_HOST.format(power="")))
+    with pytest.raises(NoDefaultMethod):
+        config.resolve("box", ACTION_DOWN)
+    assert config.resolve("box", ACTION_DOWN, "ssh").TYPE == "ssh"
+
+
+def test_host_method_overrides_default_none(tmp_path):
+    config = load_config(write(tmp_path, NONE_HOST.format(power="power: {down: ssh}")))
+    assert config.resolve("box", ACTION_DOWN).TYPE == "ssh"
+
+
+@pytest.mark.parametrize(
+    "defaults, power",
+    [
+        ("", {"up": "wol", "down": "none"}),
+        ("defaults: {power: {down: ssh}}\n", {"up": "wol", "down": "ssh"}),
+        ("defaults: {power: {up: none}}\n", {"up": "none", "down": "none"}),
+    ],
+)
+def test_power_defaults_fill_in_missing_actions(tmp_path, defaults, power):
+    assert load_config(write(tmp_path, defaults + NONE_HOST.format(power=""))).power == power
+
+
+def test_none_cannot_be_requested_by_name(tmp_path):
+    config = load_config(write(tmp_path, NONE_HOST.format(power="")))
+    with pytest.raises(MethodNotFound):
+        config.resolve("box", ACTION_DOWN, "none")

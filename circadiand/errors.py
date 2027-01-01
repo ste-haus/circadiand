@@ -62,6 +62,15 @@ class NoDefaultMethod(RequestError):
         )
 
 
+class ActionDisabled(RequestError):
+    status_code = HTTPStatus.BAD_REQUEST
+
+    def __init__(self, hostname: str, action: str):
+        self.hostname = hostname
+        self.action = action
+        super().__init__(f"action '{action}' is disabled for host '{hostname}'")
+
+
 class UnsupportedAction(RequestError):
     status_code = HTTPStatus.BAD_REQUEST
 
