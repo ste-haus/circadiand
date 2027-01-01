@@ -377,13 +377,12 @@ function updateDuration(duration, name, state) {
  * keep the order of the config, and hosts without one keep the order of the host list.
  */
 function arrangeHosts() {
-  const arranged = new Map(
-    groups.map((group) => [group.name, group.hosts.filter((name) => name in hosts)]),
-  );
-  const grouped = new Set([...arranged.values()].flat());
+  const grouped = new Set(groups.flatMap((group) => group.hosts));
   const ungrouped = Object.keys(hosts).filter((name) => !grouped.has(name));
-  arranged.set(LABEL_UNGROUPED, [...(arranged.get(LABEL_UNGROUPED) ?? []), ...ungrouped]);
-  return [...arranged].filter(([, members]) => members.length);
+  return [
+    ...groups.map((group) => [group.name, group.hosts.filter((name) => name in hosts)]),
+    [LABEL_UNGROUPED, ungrouped],
+  ].filter(([, members]) => members.length);
 }
 
 function createSection(group) {

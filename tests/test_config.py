@@ -501,6 +501,8 @@ def test_groups_are_optional(tmp_path, groups):
         ("{'': [nas]}", "non-empty string"),
         ("{'  ': [nas]}", "non-empty string"),
         ("{2024: [nas]}", "non-empty string"),
+        ("{Hosts: [nas]}", "group name 'Hosts' is reserved"),
+        ("{hosts: [nas]}", "group name 'hosts' is reserved"),
         ("{Servers: nas}", "non-empty list"),
         ("{Servers: {nas: workstation}}", "non-empty list"),
         ("{Servers: }", "non-empty list"),

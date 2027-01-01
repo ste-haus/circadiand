@@ -600,9 +600,9 @@ def create_api(
             hostname=hostname, method=resolved.TYPE, action=action.value, detail=detail
         )
 
-    # Declared last so the literal GET routes (/list, /groups, /auth, /public-key, /favicon.ico,
-    # /docs, /redoc) and FastAPI's own /openapi.json win the match for a bare
-    # depth-1 GET path.
+    # Declared last so the literal GET routes (/list, /groups, /auth, /public-key,
+    # /favicon.ico, /docs, /redoc) and FastAPI's own /openapi.json win the match for a
+    # bare depth-1 GET path.
     @app.get(
         "/{hostname}",
         response_model=HostHealth,

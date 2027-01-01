@@ -181,7 +181,7 @@ groups:
   Computers: [workstation, laptop]
 ```
 
-Groups, and the hosts in each, are shown in the order they're written. Hosts that aren't in a group go last, in alphabetical order, under "Hosts". Without any groups, all hosts are shown together in alphabetical order, with no heading. A host can't be in more than one group.
+Groups, and the hosts in each, are shown in the order they're written. Hosts that aren't in a group go last, in alphabetical order, under "Hosts". Without any groups, all hosts are shown together in alphabetical order, with no heading. A host can't be in more than one group, and a group can't be called "Hosts".
 
 ## Environment
 

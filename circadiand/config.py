@@ -68,6 +68,9 @@ KEY_GROUPS = "groups"
 
 DEFAULT_HEALTH_INTERVAL_SECONDS = 10
 
+# The web UI's heading for hosts that aren't in a group. Headings are shown in lowercase.
+RESERVED_GROUP_NAME = "hosts"
+
 
 @dataclasses.dataclass
 class Identity:
@@ -230,6 +233,10 @@ def _parse_groups(block: Any, hosts: dict[str, Host]) -> dict[str, list[str]]:
         if not isinstance(group, str) or not group.strip():
             raise ConfigError(
                 f"'{KEY_GROUPS}' has a name that is not a non-empty string: {group!r}"
+            )
+        if group.strip().lower() == RESERVED_GROUP_NAME:
+            raise ConfigError(
+                f"group name '{group}' is reserved for hosts that aren't in a group"
             )
         if not isinstance(members, list) or not members:
             raise ConfigError(f"group '{group}' must be a non-empty list of host names")
