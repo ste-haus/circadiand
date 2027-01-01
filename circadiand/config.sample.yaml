@@ -19,6 +19,13 @@ defaults:
 # own health below). Shorthand for {type: ping, interval: 10}.
 health: ping
 
+# Groups arrange the hosts in the web UI, with both in the order written here. A host
+# can be in only one, and any that aren't in one go last, under "Hosts". Leave this out
+# to show all hosts together in alphabetical order.
+groups:
+  Servers: [nas]
+  Computers: [workstation, desktop, macbook]
+
 hosts:
   nas:
     host: "192.168.1.10"             # the machine's address, shared by ssh/ping

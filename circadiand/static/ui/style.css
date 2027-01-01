@@ -38,6 +38,7 @@
   --surface-off: #1a1c1e;
   --border: #40444b;
   --border-off: #292c30;
+  --group-line: #30343a;
   --hour-off: #737983;
   --breath-low: 0.6;
   --text: #eceef1;
@@ -56,6 +57,7 @@
   --surface-off: #e6e8eb;
   --border: #cfd4da;
   --border-off: #d9dce0;
+  --group-line: #cfd4da;
   --hour-off: #7d848d;
   --breath-low: 0.85;
   --text: #1d2024;
@@ -65,6 +67,30 @@
   --error: #b3261e;
   --failure-outline: #c62828;
   --warning-outline: #b45309;
+}
+
+/* Registered as colors so that they fade when the theme is switched */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface-off { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --border { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --border-off { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --group-line { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --hour-off { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text-off { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --error { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --failure-outline { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warning-outline { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    transition: 200ms;
+    transition-property: --bg, --surface, --surface-off, --border, --border-off, --group-line,
+      --hour-off, --text, --text-soft, --text-off, --accent, --error, --failure-outline, --warning-outline;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -241,7 +267,10 @@ header, .brand, nav {
 }
 
 header { flex-wrap: wrap; gap: 10px 20px; }
-main { padding-top: 4px; }
+main { padding-block: 4px 40px; }
+/* As far below the header as the groups are from each other */
+main:has(.group-name:not([hidden])) { padding-top: 16px; }
+
 /* The logo and the theme icon have space around them, so line up what shows */
 .brand { gap: 8px; margin-left: -6px; }
 .brand h1 { font: 300 1.25rem/1.25 var(--font-host); }
@@ -300,18 +329,70 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 [data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
 
 /* Hosts */
-.hosts {
-  display: grid;
+#hosts {
   --card-width: 19.25rem;
   --hosts-gap: 14px;
+}
+
+#hosts section {
+  display: grid;
   grid-template-columns: repeat(auto-fill, min(100%, var(--card-width)));
   justify-content: center;
-  gap: var(--hosts-gap);
+  column-gap: var(--hosts-gap);
   /* Three across at most */
   max-width: calc(3 * var(--card-width) + 2 * var(--hosts-gap));
   margin: 0 auto;
+}
+
+#hosts section:not([hidden]) ~ section { margin-top: 42px; }
+
+.hosts {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  position: relative;
+  gap: var(--hosts-gap);
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.group-name {
+  grid-column: 1 / -1;
+  margin-bottom: calc(var(--hosts-gap) + 5px);
+  color: var(--text-soft);
+  font: 300 1.5rem/1.25 var(--font-host);
+  overflow-wrap: anywhere;
+  text-transform: lowercase;
+}
+
+/* A line around the group: under its name and halfway down the first row of cards, and down
+   the left side and halfway under the first column. Both ends fade out. */
+.group-name:not([hidden]) + .hosts::before,
+.group-name:not([hidden]) + .hosts::after {
+  --line-offset: calc(-1 * var(--hosts-gap) - 1px);
+  --fade: #000 75%, transparent;
+  content: "";
+  position: absolute;
+  border: 0 solid var(--group-line);
+  pointer-events: none;
+}
+
+.group-name:not([hidden]) + .hosts::before {
+  grid-row: 1 / 2;
+  /* Starts after the corner, which belongs to the other half */
+  inset: var(--line-offset) var(--line-offset) 50% calc(var(--line-offset) + var(--radius));
+  border-width: 1px 1px 0 0;
+  border-top-right-radius: var(--radius);
+  mask-image: linear-gradient(to bottom, var(--fade));
+}
+
+.group-name:not([hidden]) + .hosts::after {
+  grid-column: 1 / 2;
+  inset: var(--line-offset) 50% var(--line-offset) var(--line-offset);
+  border-width: 1px 0 1px 1px;
+  border-radius: var(--radius) 0 0 var(--radius);
+  mask-image: linear-gradient(to right, var(--fade));
 }
 
 .hosts li { display: flex; min-width: 0; border-radius: var(--radius); }
@@ -547,9 +628,9 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 }
 
 /* When circadiand can't be reached, nothing is known to be on now */
-[data-theme="dark"] .hosts[data-stale] { opacity: 0.85; }
-.hosts[data-stale] .card { filter: grayscale(1); }
-.hosts[data-stale] .card, .hosts[data-stale] .card .dot { animation: none; }
+[data-theme="dark"] #hosts[data-stale] { opacity: 0.85; }
+#hosts[data-stale] .card { filter: grayscale(1); }
+#hosts[data-stale] .card, #hosts[data-stale] .card .dot { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   /* An ellipsis needs text directly on the line */
@@ -561,12 +642,15 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 @media (max-width: 640px) {
   header, main { padding-inline: 16px; }
   .search { order: 1; flex: 1 0 100%; }
-  .hosts { --hosts-gap: 12px; }
+  #hosts { --hosts-gap: 12px; }
+  #hosts:has(.group-name:not([hidden])) { --hosts-gap: 10px; }
 }
 
 /* Too narrow for two cards, so one fills the width */
 @media (max-width: 677px) {
-  .hosts { grid-template-columns: minmax(0, 1fr); }
+  #hosts section { grid-template-columns: minmax(0, 1fr); }
+  /* Keeps the groups' lines within the page margin */
+  #hosts:has(.group-name:not([hidden])) { padding-inline: calc(var(--hosts-gap) + 1px); }
 }
 
 .notice {

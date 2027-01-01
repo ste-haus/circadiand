@@ -27,7 +27,7 @@
       <img class="logo" src="ui/logo.svg" alt="" width="32" height="32">
       <h1>circadian<span class="daemon">d</span></h1>
     </div>
-    <input id="search" class="search" type="search" placeholder="Search" aria-label="Search hosts by name or IP" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="search" class="search" type="search" placeholder="Search" aria-label="Search hosts by name, IP or group" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <nav>
       <a href="docs">Docs</a>
       <button id="theme-toggle" class="icon-button" type="button">
@@ -44,7 +44,7 @@
 
   <main id="main" tabindex="-1">
     <p id="no-matches" class="notice" role="status" hidden></p>
-    <ul id="hosts" class="hosts" aria-label="Hosts"></ul>
+    <div id="hosts"></div>
     <noscript><p class="notice">This page needs JavaScript. The API works without it.</p></noscript>
   </main>
 
@@ -56,6 +56,13 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
+  </template>
+
+  <template id="host-group">
+    <section>
+      <h2 class="group-name"></h2>
+      <ul class="hosts" role="list"></ul>
+    </section>
   </template>
 
   <template id="host-card">
