@@ -53,7 +53,7 @@ curl -X POST localhost:8000/nas/up?method=wol      # force a specific method
 curl -X POST localhost:8000/workstation/down
 ```
 
-Interactive API docs are served at `/docs` (Swagger UI) and `/redoc`; the raw schema is at `/openapi.json`. `/favicon.ico` serves the circadiand icon (unauthenticated); both docs pages use it, and it's shipped as package data from `circadiand/static/`. Swagger operations and tags are sorted alphabetically (`swagger_ui_parameters` in `create_api`) — keep new routes findable by leaning on that rather than declaration order.
+Interactive API docs are served at `/docs` (Swagger UI) and `/redoc`; the raw schema is at `/openapi.json`. `/favicon.ico` serves the circadiand icon (unauthenticated); both docs pages use it. `/apple-touch-icon.png` is the version for phones' home screens. Both are shipped as package data from `circadiand/static/`. Swagger operations and tags are sorted alphabetically (`swagger_ui_parameters` in `create_api`) — keep new routes findable by leaning on that rather than declaration order.
 
 ## Host setup scripts
 
